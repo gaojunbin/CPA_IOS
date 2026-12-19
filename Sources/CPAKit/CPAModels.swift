@@ -1805,12 +1805,22 @@ public enum CPAStatusKind: String, CaseIterable, Identifiable, Sendable {
 }
 
 public struct QuotaWindow: Identifiable, Equatable, Sendable {
+    public enum Period: Equatable, Sendable {
+        case seconds(TimeInterval)
+        case monthly
+
+        static let fiveHours = Self.seconds(18_000)
+        static let daily = Self.seconds(86_400)
+        static let weekly = Self.seconds(604_800)
+    }
+
     public let id: String
     public let label: String
     public let usedPercent: Double?
     public let remainingPercent: Double?
     public let resetAfterSeconds: Double?
     public let resetAt: Date?
+    public let period: Period?
     public let displayValue: String?
     public let amountText: String?
     public let detailText: String?
@@ -1823,6 +1833,7 @@ public struct QuotaWindow: Identifiable, Equatable, Sendable {
         remainingPercent: Double?,
         resetAfterSeconds: Double?,
         resetAt: Date?,
+        period: Period? = nil,
         displayValue: String? = nil,
         amountText: String? = nil,
         detailText: String? = nil,
@@ -1834,6 +1845,7 @@ public struct QuotaWindow: Identifiable, Equatable, Sendable {
         self.remainingPercent = remainingPercent
         self.resetAfterSeconds = resetAfterSeconds
         self.resetAt = resetAt
+        self.period = period
         self.displayValue = displayValue
         self.amountText = amountText
         self.detailText = detailText

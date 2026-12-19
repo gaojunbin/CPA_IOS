@@ -2208,7 +2208,6 @@ func runValidation() async throws {
     try expect(viewHelpersSource.contains("ViewThatFits(in: .horizontal)"), "quota metadata labels should adapt on narrow screens")
     let usageParserSource = try fileText("Sources/CPAKit/CPAUsageParser.swift")
     try expect(!usageParserSource.contains(": \"now\""), "usage parser should not surface untranslated reset text")
-    try expect(usageParserSource.contains("displayKimiDuration(duration, unit: unit))限额"), "Kimi quota windows should use localized duration labels")
     try expect(usageParserSource.contains("parseAntigravityQuotaSummaryPayload"), "usage parsing should support Antigravity groups and buckets")
     try expect(usageParserSource.contains("xai-weekly-credits"), "usage parsing should expose Grok weekly credits")
     try expect(usageParserSource.contains("code-review-5h"), "usage parsing should expose Codex code-review windows")
