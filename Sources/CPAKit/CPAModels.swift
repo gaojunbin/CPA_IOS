@@ -714,6 +714,7 @@ public struct CPAAccount: Decodable, Identifiable, Equatable, Sendable {
     public let disabled: Bool
     public let unavailable: Bool
     public let runtimeOnly: Bool
+    let hasQuotaPlugin: Bool
     public let source: String?
     public let size: Int64?
     public let success: Int64
@@ -750,9 +751,17 @@ public struct CPAAccount: Decodable, Identifiable, Equatable, Sendable {
         case id
         case authIndex = "auth_index"
         case authIndexCamel = "authIndex"
+        case authIndexKebab = "auth-index"
         case name
         case type
         case provider
+        case quotaPluginID = "quota_plugin_id"
+        case oauthProvider = "oauth_provider"
+        case rateLimitTier = "rate_limit_tier"
+        case requiresSignIn = "requires_sign_in"
+        case quotaBlocked = "quota_blocked"
+        case recoveryStage = "recovery_stage"
+        case nextAction = "next_action"
         case label
         case status
         case statusMessage = "status_message"
@@ -876,6 +885,7 @@ public struct CPAAccount: Decodable, Identifiable, Equatable, Sendable {
         self.disabled = disabled
         self.unavailable = unavailable
         self.runtimeOnly = runtimeOnly
+        self.hasQuotaPlugin = false
         self.source = source
         self.size = size
         self.success = success
@@ -917,7 +927,8 @@ public struct CPAAccount: Decodable, Identifiable, Equatable, Sendable {
         let decodedName = try container.decodeFlexibleStringIfPresent(forKey: .name)
         let decodedAuthIndex = firstNonEmptyString(
             try container.decodeFlexibleStringIfPresent(forKey: .authIndex),
-            try container.decodeFlexibleStringIfPresent(forKey: .authIndexCamel)
+            try container.decodeFlexibleStringIfPresent(forKey: .authIndexCamel),
+            try container.decodeFlexibleStringIfPresent(forKey: .authIndexKebab)
         )
         let fallbackName = firstNonEmptyString(decodedName, decodedID, decodedAuthIndex) ?? "unknown"
 
@@ -925,15 +936,24 @@ public struct CPAAccount: Decodable, Identifiable, Equatable, Sendable {
         authIndex = decodedAuthIndex
         name = fallbackName
         type = try container.decodeFlexibleStringIfPresent(forKey: .type)
-        provider = try container.decodeFlexibleStringIfPresent(forKey: .provider)
+        let sourceProvider = try container.decodeFlexibleStringIfPresent(forKey: .provider)
+        hasQuotaPlugin = try container.decodeFlexibleStringIfPresent(forKey: .quotaPluginID)?.isEmpty == false
+        let portal = try container.decodeFlexibleStringIfPresent(forKey: .oauthProvider)
+        provider = (sourceProvider ?? type) == "kimi" && portal == "kimi-ai" ? portal : sourceProvider
         label = try container.decodeFlexibleStringIfPresent(forKey: .label)
         status = try container.decodeFlexibleStringIfPresent(forKey: .status)
+        let stage = try container.decodeFlexibleStringIfPresent(forKey: .recoveryStage)
+        let requiresLogin = try container.decodeFlexibleBoolIfPresent(forKey: .requiresSignIn) == true ||
+            container.decodeFlexibleStringIfPresent(forKey: .nextAction) == "sign_in" || stage == "sign_in_required"
+        let quotaBlocked = try container.decodeFlexibleBoolIfPresent(forKey: .quotaBlocked) == true || stage == "quota_blocked"
         statusMessage = firstNonEmptyString(
             try decodeCPAAccountErrorText(from: container, forKey: .statusMessage),
-            try decodeCPAAccountErrorText(from: container, forKey: .statusMessageCamel)
+            try decodeCPAAccountErrorText(from: container, forKey: .statusMessageCamel),
+            requiresLogin ? "需要在当前服务重新登录" : nil,
+            quotaBlocked ? "服务端额度受限" : nil
         )
         disabled = try container.decodeFlexibleBoolIfPresent(forKey: .disabled) ?? false
-        unavailable = try container.decodeFlexibleBoolIfPresent(forKey: .unavailable) ?? false
+        unavailable = try (container.decodeFlexibleBoolIfPresent(forKey: .unavailable) ?? false) || requiresLogin || quotaBlocked
         runtimeOnly = try container.decodeFlexibleBoolIfPresent(forKey: .runtimeOnly)
             ?? container.decodeFlexibleBoolIfPresent(forKey: .runtimeOnlyCamel)
             ?? false
@@ -978,7 +998,8 @@ public struct CPAAccount: Decodable, Identifiable, Equatable, Sendable {
             token?.planType,
             try container.decodeFlexibleStringIfPresent(forKey: .planType),
             try container.decodeFlexibleStringIfPresent(forKey: .planTypeCamel),
-            try container.decodeFlexibleStringIfPresent(forKey: .plan)
+            try container.decodeFlexibleStringIfPresent(forKey: .plan),
+            UsageParser.claudeMaxTier(try container.decodeFlexibleStringIfPresent(forKey: .rateLimitTier))
         )
         path = try container.decodeFlexibleStringIfPresent(forKey: .path)
         createdAt = try container.decodeFlexibleDateIfPresent(forKey: .createdAt)
@@ -1567,6 +1588,19 @@ public extension CPAAccount {
         providerKey == "meta"
     }
 
+    var isDisabled: Bool {
+        disabled || status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "disabled"
+    }
+
+    var supportsLiveQuota: Bool {
+        let provider = ProviderCatalog.info(for: normalizedProvider)
+        switch provider.key {
+        case "copilot": return !runtimeOnly && !hasQuotaPlugin
+        case "kimi", "kimi-ai", "meta": return !runtimeOnly
+        default: return provider.supportsUsage
+        }
+    }
+
     /// Codex / OpenAI OAuth accounts expose rolling quota windows. Config-based
     /// OpenAI-compatible channels are model routes, not Codex usage identities.
     var isCodexLike: Bool {
@@ -1684,14 +1718,13 @@ public extension CPAAccount {
     }
 
     var statusKind: CPAStatusKind {
-        if disabled {
+        if isDisabled {
             return .disabled
         }
         if let antigravityCredits, antigravityCredits.known, !antigravityCredits.available {
             return .cooling
         }
         if cooldowns != nil {
-            if status?.lowercased() == "disabled" { return .disabled }
             if status?.lowercased() == "error" || lastError != nil { return .error }
             if unavailable || activeCooldowns.contains(where: { $0.scope == "credential" }) { return .cooling }
         } else if quota?.exceeded == true || unavailable || nextRecoveryDate != nil {
@@ -1713,8 +1746,6 @@ public extension CPAAccount {
             return .pending
         case "error":
             return .error
-        case "disabled":
-            return .disabled
         default:
             return totalRequests == 0 ? .unknown : .available
         }
@@ -1873,7 +1904,7 @@ public struct AccountQuota: Identifiable, Equatable, Sendable {
         self.account = account
         self.usage = usage ?? (account.isDevin ? account.quota?.devinQuota.usage() : nil)
         self.errorMessage = errorMessage
-        self.supportsUsage = supportsUsage ?? ProviderCatalog.info(for: account.normalizedProvider).supportsUsage
+        self.supportsUsage = supportsUsage ?? account.supportsLiveQuota
     }
 
     public var quotaWindows: [QuotaWindow] {
@@ -1950,11 +1981,15 @@ public struct AccountQuota: Identifiable, Equatable, Sendable {
     }
 
     public var statusKind: CPAStatusKind {
-        if account.disabled {
+        if account.isDisabled {
             return .disabled
         }
         if let errorMessage, !errorMessage.isEmpty {
             return .error
+        }
+        // Observed quota can drive a low-balance alert but cannot set a scheduler cooldown.
+        if case .server = usage?.observation {
+            return account.statusKind
         }
         if hasUnusableQuotaWindow {
             return .cooling
@@ -1988,7 +2023,7 @@ public struct AccountQuota: Identifiable, Equatable, Sendable {
     }
 
     public func needsQuotaAlert(threshold: Double) -> Bool {
-        guard !account.disabled else {
+        guard !account.isDisabled else {
             return false
         }
         if let errorMessage, !errorMessage.isEmpty {
@@ -2106,6 +2141,8 @@ public enum ProviderCatalog {
         "devin": ProviderInfo(key: "devin", displayName: "Devin", symbolName: "d.circle.fill", accentName: "blue", priority: 9, supportsUsage: true),
         "meta": ProviderInfo(key: "meta", displayName: "Meta", symbolName: "infinity", accentName: "blue", priority: 10, supportsUsage: true),
         "kimi-ai": ProviderInfo(key: "kimi-ai", displayName: "Kimi.ai", symbolName: "k.circle", accentName: "pink", priority: 11, supportsUsage: true),
+        "copilot": ProviderInfo(key: "copilot", displayName: "GitHub Copilot", symbolName: "chevron.left.forwardslash.chevron.right", accentName: "purple", priority: 12, supportsUsage: true),
+        "google-ultra": ProviderInfo(key: "google-ultra", displayName: "Google AI Ultra", symbolName: "sparkles", accentName: "blue", priority: 13, supportsUsage: true),
         "xai-api-key": ProviderInfo(key: "xai-api-key", displayName: "Grok API Key", symbolName: "key.fill", accentName: "gray", priority: 46, supportsUsage: false),
         "meta-api-key": ProviderInfo(key: "meta-api-key", displayName: "Meta API Key", symbolName: "key.fill", accentName: "blue", priority: 45, supportsUsage: false),
         "codex-api-key": ProviderInfo(key: "codex-api-key", displayName: "Codex API Key", symbolName: "key.fill", accentName: "teal", priority: 40, supportsUsage: false),

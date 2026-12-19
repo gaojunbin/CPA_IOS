@@ -17,7 +17,8 @@ func validateProviderCompatibility() async throws {
     let authProviders = Dictionary(uniqueKeysWithValues: OAuthProvider.allCases.map { ($0, $0.authProvider) })
     try expect(authProviders == [
         .codex: "codex", .claude: "claude", .antigravity: "antigravity", .xai: "xai",
-        .kimi: "kimi", .devin: "devin", .meta: "meta", .kimiAI: "kimi-ai"
+        .kimi: "kimi", .devin: "devin", .meta: "meta", .kimiAI: "kimi-ai",
+        .copilot: "copilot", .googleUltra: "google-ultra"
     ], "OAuth providers must use the shared v8 auth-url provider names")
     try expect(ProviderCatalog.info(for: "cognition").key == "devin", "Cognition resolves to Devin")
     try expect(ProviderCatalog.info(for: "kimi-ai").displayName == "Kimi.ai", "Kimi.ai keeps its own display name")
@@ -39,7 +40,7 @@ func validateProviderCompatibility() async throws {
         "/v8/management/oauth/callback": (200, Data(#"{"status":"ok"}"#.utf8)),
         "/v8/management/oauth/status": (200, Data(#"{"status":"wait"}"#.utf8)),
         "/v8/management/oauth/session": (200, Data(#"{"status":"ok"}"#.utf8)),
-        "/v8/management/credentials/refresh": (200, Data(#"{"ok":true,"auth":{"metadata":{"session_token":"synthetic-secret"},"quota":{"observed_at":"2026-09-21T12:00:00Z","signals":{"plan":"Pro","daily_quota_remaining_percent":"91%","weekly_quota_remaining_percent":"23%"}}}}"#.utf8))
+        "/v8/management/requests/api-call": (200, Data(#"{"status_code":200,"body":"{\"userStatus\":{\"planStatus\":{\"dailyQuotaRemainingPercent\":91,\"weeklyQuotaRemainingPercent\":23}}}"}"#.utf8))
     ])
     let client = try CPAClient(baseURLString: "https://pool.example", managementKey: "management-secret", session: session)
     let auth = try await client.requestOAuthURL(for: .devin)
@@ -52,6 +53,8 @@ func validateProviderCompatibility() async throws {
     let cached = AccountQuota(account: account, usage: nil, errorMessage: nil)
     try expect(cached.usage?.primary?.remainingPercent == 0, "Dashboard should surface server quota observations")
     try expect(account.quota?.exceeded == false && account.nextRecoveryDate == nil, "Zero quota does not invent a scheduler cooldown")
+    try expect(cached.statusKind == .available && cached.isHealthy, "Passive observations must preserve the credential's status")
+    try expect(cached.needsQuotaAlert(threshold: 10), "Passive zero quota can still trigger a low-quota alert")
     let refreshed = await client.fetchAccountQuota(for: account)
     try expect(refreshed.errorMessage == nil && refreshed.usage?.primary?.remainingPercent == 91, "Devin active refresh must decode the safe quota projection")
     try expect(!String(describing: refreshed).contains("synthetic-secret"), "Credential material must not enter client snapshots")
@@ -61,15 +64,16 @@ func validateProviderCompatibility() async throws {
         "/v8/management/oauth/callback",
         "/v8/management/oauth/status",
         "/v8/management/oauth/session",
-        "/v8/management/credentials/refresh"
+        "/v8/management/requests/api-call"
     ], "Devin uses the v8 management endpoints only")
     try expect(requests[0].url?.query == "provider=devin", "The shared auth-url endpoint must name the provider")
     try expect(requests[2].url?.query == "state=session", "Status polling must target the login state")
     for request in requests { try expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer management-secret", "Management requests require bearer authentication") }
     try expect(requests[3].httpMethod == "DELETE" && requests[3].url?.query == "state=session", "Closing login cancels the server session")
     let body = try require(requests.last?.httpBody, "Missing Devin refresh body")
-    let payload = try require(JSONSerialization.jsonObject(with: body) as? [String: String], "Invalid refresh body")
-    try expect(payload == ["name": "devin account.json", "auth_index": "devin-index"], "Refresh must target exactly one account")
+    let payload = try require(JSONSerialization.jsonObject(with: body) as? [String: Any], "Invalid refresh body")
+    try expect(payload["auth_index"] as? String == "devin-index", "Refresh must target exactly one account")
+    try expect((payload["data"] as? String)?.contains("$TOKEN$") == true, "Devin uses server token substitution")
 
     try expect(ProviderQuotaMetricKind.devinDaily.remainingPercent(in: refreshed) == 91, "Devin dashboard average uses daily remaining quota")
     try await validateDeviceAuthorizationURLs()
@@ -80,6 +84,7 @@ func validateProviderCompatibility() async throws {
     do { _ = try await CPAClient(baseURLString: "https://pool.example", managementKey: "key", session: missingState).requestOAuthURL(for: .devin) } catch { rejected = true }
     try expect(rejected, "Missing OAuth state must not be mistaken for successful login")
     try await validateMetaQuota()
+    try await validateCopilotAndGoogleUltra()
 }
 
 private func validateDeviceAuthorizationURLs() async throws {
@@ -87,13 +92,13 @@ private func validateDeviceAuthorizationURLs() async throws {
         "/v8/management/oauth/auth-url": (200, Data(#"{"url":"https://example.com/device","state":"session","flow":"device","user_code":"EXAMPLE","expires_in":1800}"#.utf8))
     ])
     let client = try CPAClient(baseURLString: "https://pool.example", managementKey: "management-secret", session: session)
-    for provider in [OAuthProvider.xai, .meta, .kimiAI] {
+    for provider in [OAuthProvider.xai, .meta, .kimiAI, .copilot] {
         let auth = try await client.requestOAuthURL(for: provider)
         try expect(auth.isDeviceFlow && auth.userCode == "EXAMPLE" && auth.expiresIn == 1800, "Device authorization metadata must survive the shared auth-url endpoint")
     }
     let requests = await session.requests
     try expect(requests.allSatisfy { $0.url?.path == "/v8/management/oauth/auth-url" }, "Device providers must use the shared auth-url endpoint")
-    try expect(requests.map { $0.url?.query ?? "" } == ["provider=xai", "provider=meta", "provider=kimi-ai"], "The auth-url request must name each provider")
+    try expect(requests.map { $0.url?.query ?? "" } == ["provider=xai", "provider=meta", "provider=kimi-ai", "provider=copilot"], "The auth-url request must name each provider")
 }
 
 private func validateKimiQuotaHosts() async throws {
@@ -105,17 +110,37 @@ private func validateKimiQuotaHosts() async throws {
         "kimi.com": "https://api.kimi.com/coding/v1/usages"
     ]
     for (provider, host) in hosts {
-        let session = CapturingSession(payload: Data(#"{"status_code":200,"body":"{\"usage\":{\"limit\":100,\"used\":20,\"remaining\":80}}"}"#.utf8))
+        let profile = host.replacingOccurrences(of: "/usages", with: "/me")
+        let session = UpstreamRouteSession(
+            managementRoutes: ["/v8/management/credentials/download": Data("{}".utf8)],
+            upstreamRoutes: [
+                host: apiCallEnvelope(#"{"usage":{"limit":100,"used":20,"remaining":80}}"#),
+                profile: apiCallEnvelope(#"{"user_id":"example","user_level_name":"Moderato"}"#)
+            ]
+        )
         let client = try CPAClient(baseURLString: "https://pool.example", managementKey: "key", session: session)
         let account = CPAAccount(id: provider, authIndex: "index", name: "\(provider).json", provider: provider)
         let quota = await client.fetchAccountQuota(for: account)
         try expect(quota.errorMessage == nil && quota.usage?.additionalWindows.first?.remainingPercent == 80, "Kimi usage must parse for \(provider)")
-        let request = try require(session.lastRequest, "Missing Kimi request for \(provider)")
-        try expect(request.url?.path == "/v8/management/requests/api-call", "Kimi quota must use the v8 api-call route")
-        let payload = try require(apiCallPayloads([request]).first, "Invalid Kimi request for \(provider)")
-        try expect(payload["url"] as? String == host, "\(provider) must use its own coding API host")
-        try expect(apiCallHeaders(payload)["Authorization"] == "Bearer $TOKEN$", "Account tokens must remain server-resolved")
+        try expect(quota.usage?.planType == "Moderato", "Kimi must show the plan supplied by its profile")
+        let calls = apiCallPayloads(await session.requests)
+        try expect(calls.compactMap { $0["url"] as? String } == [host, profile], "\(provider) must use its own coding API host")
+        try expect(calls.allSatisfy { apiCallHeaders($0)["Authorization"] == "Bearer $TOKEN$" }, "Account tokens must remain server-resolved")
     }
+
+    let session = UpstreamRouteSession(
+        managementRoutes: [
+            "/v8/management/credentials/download": Data(#"{"type":"kimi","base_url":"https://api.kimi.ai/anything"}"#.utf8)
+        ],
+        upstreamRoutes: [
+            "https://api.kimi.ai/coding/v1/usages": apiCallEnvelope(#"{"usage":{"limit":100,"used":20,"reset_in":1800}}"#)
+        ]
+    )
+    let client = try CPAClient(baseURLString: "https://pool.example", managementKey: "key", session: session)
+    let account = CPAAccount(id: "kimi", authIndex: "index", name: "kimi.json", provider: "kimi")
+    let quota = await client.fetchAccountQuota(for: account)
+    try expect(quota.errorMessage == nil && quota.usage?.planType == nil, "Missing Kimi profile must not discard usage")
+    try expect(quota.usage?.additionalWindows.first?.resetAt != nil, "Kimi durations must retain an absolute reset date")
 }
 
 private func validateMetaQuota() async throws {
@@ -192,4 +217,71 @@ private func validateMetaQuota() async throws {
     let rolling = try require(minutes.additionalWindows.first, "Missing Meta rolling window")
     try expect(rolling.detailText == "90 分钟周期" && rolling.remainingPercent == 0 && rolling.isUsable == false, "Meta minute windows must clamp usage and keep their duration")
     try expect(minutes.additionalWindows.last?.remainingPercent == nil, "Missing Meta weekly usage stays unknown")
+}
+
+private func validateCopilotAndGoogleUltra() async throws {
+    try expect(OAuthProvider.copilot.usesDeviceFlow, "Copilot uses device authorization")
+    try expect(OAuthProvider.googleUltra.callbackPort == 8787 && !OAuthProvider.googleUltra.usesDeviceFlow, "Ultra redirects to the loopback listener")
+    let metadata = Data("""
+    [{"provider":"kimi","oauth_provider":"kimi-ai","requires_sign_in":true},
+     {"provider":"claude","rate_limit_tier":"default_claude_max_5x","quota_blocked":true},
+     {"provider":"codex","next_action":"sign_in","auth-index":"alt-index"},
+     {"provider":"codex","recovery_stage":"quota_blocked"}]
+    """.utf8)
+    let accounts = try JSONDecoder().decode([CPAAccount].self, from: metadata)
+    try expect(accounts[0].providerKey == "kimi-ai" && accounts[1].planType == "Max 5x", "Credential provider and plan metadata")
+    try expect(accounts.allSatisfy(\.unavailable), "Explicit recovery flags mark accounts unavailable")
+    try expect(accounts[2].authIndex == "alt-index", "Kebab-case credential indexes must survive decoding")
+    try expect(accounts[0].statusMessage == accounts[2].statusMessage && accounts[1].statusMessage == accounts[3].statusMessage, "Recovery reasons match the server flags")
+    try expect(accounts[0].statusMessage != accounts[1].statusMessage, "Sign-in and quota blocks have distinct recovery reasons")
+
+    let copilotURL = "https://api.github.com/copilot_internal/user"
+    let ultraURL = "https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota"
+    let session = UpstreamRouteSession(
+        managementRoutes: [
+            "/v8/management/credentials/download": Data(#"{"type":"copilot","access_token":"inference","refresh_token":"synthetic-gh"}"#.utf8),
+            "/v8/management/config/oauth/providers/google-ultra/client-version": Data(#""example-version""#.utf8)
+        ],
+        upstreamRoutes: [
+            copilotURL: apiCallEnvelope(#"{"quota_snapshots":{"premium_interactions":{"percent_remaining":62.5,"quota_remaining":125,"entitlement":200}}}"#),
+            ultraURL: apiCallEnvelope(#"{"resetTime":"2099-01-01T00:00:00Z"}"#)
+        ]
+    )
+    let client = try CPAClient(baseURLString: "https://pool.example", managementKey: "key", session: session)
+    let copilot = CPAAccount(id: "gh", authIndex: "gh-index", name: "work+copilot.json", provider: "copilot")
+    let ultra = CPAAccount(id: "g", authIndex: "g-index", name: "g.json", provider: "google-ultra")
+    let premium = await client.fetchAccountQuota(for: copilot)
+    let monthly = await client.fetchAccountQuota(for: ultra)
+    try expect(ProviderQuotaMetricKind.copilotPremium.remainingPercent(in: premium) == 62.5, "Copilot premium remaining percentage")
+    try expect(premium.usage?.primary?.amountText == "125 / 200", "Premium request amounts")
+    try expect(!String(describing: premium).contains("synthetic-gh"), "Copilot tokens must stay request-local")
+    try expect(ProviderQuotaMetricKind.googleUltraMonthly.remainingPercent(in: monthly) == 0, "A valid Ultra reset confirms proto3 zero")
+    let requests = await session.requests
+    let calls = apiCallPayloads(requests)
+    try expect(requests.first?.url?.query == "name=work%2Bcopilot.json", "Escape plus signs in credential names")
+    try expect(calls.count == 2, "Each provider should receive one request")
+    try expect(apiCallHeaders(calls[0])["Authorization"] == "Bearer synthetic-gh", "Use the Copilot GitHub OAuth token")
+    let headers = apiCallHeaders(calls[1])
+    try expect(headers["Authorization"] == "Bearer $TOKEN$" && headers["x-goog-api-client"] == "example-version", "Ultra uses server token and configured version")
+
+    let unsupported = [
+        #"{"provider":"copilot","runtime_only":true,"name":"gh.json","auth_index":"gh-index"}"#,
+        #"{"provider":"copilot","quota_plugin_id":"custom","name":"gh.json","auth_index":"gh-index"}"#,
+        #"{"provider":"meta","runtime_only":true,"name":"meta.json","auth_index":"meta-index"}"#,
+        #"{"provider":"kimi-ai","runtimeOnly":true,"name":"kimi.json","auth_index":"kimi-index"}"#
+    ]
+    for credential in unsupported {
+        let account = try JSONDecoder().decode(CPAAccount.self, from: Data(credential.utf8))
+        let skipped = await client.fetchAccountQuota(for: account)
+        try expect(!skipped.supportsUsage && skipped.usage == nil && skipped.isHealthy, "Skipped quota must not cause connection errors")
+    }
+    let afterVirtual = await session.requests
+    try expect(afterVirtual.count == requests.count, "Virtual and plugin credentials cannot be downloaded")
+    let failedSession = UpstreamRouteSession(
+        managementRoutes: ["/v8/management/credentials/download": Data(#"{"type":"copilot","refresh_token":"synthetic-gh"}"#.utf8)],
+        upstreamRoutes: [copilotURL: apiCallEnvelope(#"{"error":"synthetic-gh"}"#, status: 403)]
+    )
+    let failedClient = try CPAClient(baseURLString: "https://pool.example", managementKey: "key", session: failedSession)
+    let failure = await failedClient.fetchAccountQuota(for: copilot)
+    try expect(failure.errorMessage != nil && !String(describing: failure).contains("synthetic-gh"), "Copilot errors must omit credentials")
 }

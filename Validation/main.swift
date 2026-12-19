@@ -582,32 +582,38 @@ func validateRoutingSnapshotEndToEnd() async throws {
           "name": "codex.json",
           "provider": "codex",
           "status": "active"
+        },
+        {
+          "id": "disabled",
+          "name": "disabled.json",
+          "provider": "codex",
+          "status": "disabled"
         }
       ]
     }
     """.utf8)
     let authModelsJSON = Data(#"{"models":[{"id":"gpt-5.2","display_name":"GPT 5.2","context_length":400000,"supports_web_search":true}]}"#.utf8)
     let compatJSON = Data("""
-    {
-      "openai-compatibility": [
+    [
         {
           "name": "gateway",
           "prefix": "gw",
           "base-url": "https://gw.example.com/v1",
-          "api-key-entries": [
-            {"api-key": "sk-compat-1234567890"},
+          "keys": [
+            {"api-key": "sk-compat-1234567890", "authIndex": "compat-1"},
             {"api-key": "sk-compat-abcdefghij"}
           ],
           "models": [
             {"name": "up-a", "alias": "shared"},
-            {"name": "up-b", "alias": "shared"}
+            {"name": "up-b", "alias": "shared"},
+            {"name": "up-c", "alias": "gw/full"},
+            {"name": "up-d", "alias": "gw"}
           ]
         }
-      ]
-    }
+    ]
     """.utf8)
-    let aliasJSON = Data(#"{"oauth-model-alias":{"codex":[{"name":"gpt-5.1","alias":"gpt-best","fork":true}]}}"#.utf8)
-    let excludedJSON = Data(#"{"oauth-excluded-models":{"codex":["blocked-*"]}}"#.utf8)
+    let aliasJSON = Data(#"{"codex":[{"name":"gpt-5.1","alias":"gpt-best","fork":true}]}"#.utf8)
+    let excludedJSON = Data(#"{"codex":["blocked-*"]}"#.utf8)
     let downloadJSON = Data("""
     {
       "access_token": "secret-token-should-never-surface",
@@ -625,11 +631,10 @@ func validateRoutingSnapshotEndToEnd() async throws {
         "/v8/management/credentials": (200, authFilesJSON),
         "/v8/management/credentials/models": (200, authModelsJSON),
         "/v8/management/credentials/download": (200, downloadJSON),
-        "/v0/management/openai-compatibility": (200, compatJSON),
-        "/v0/management/oauth-model-alias": (200, aliasJSON),
-        "/v0/management/oauth-excluded-models": (200, excludedJSON),
-        "/v0/management/routing/strategy": (200, Data(#"{"strategy":"fill-first"}"#.utf8)),
-        "/v0/management/force-model-prefix": (200, Data(#"{"force-model-prefix":true}"#.utf8))
+        "/v8/management/config/api-keys/openai-compatibility": (200, compatJSON),
+        "/v8/management/config/oauth/model-alias": (200, aliasJSON),
+        "/v8/management/config/oauth/excluded-models": (200, excludedJSON),
+        "/v8/management/config/routing": (200, Data(#"{"strategy":"fill-first","force-model-prefix":true}"#.utf8))
     ])
     let client = CPAClient(
         baseURL: try CPABaseURLNormalizer.normalize("https://proxy.example.com"),
@@ -648,10 +653,10 @@ func validateRoutingSnapshotEndToEnd() async throws {
         pool.providers.first { $0.provider.key == "openai-compatible-gateway" },
         "routing e2e: compat model pool group missing"
     )
-    try expect(
-        compatPool.models.map(\.model.id) == ["gw/shared"],
-        "routing e2e: force-model-prefix should keep only prefixed config IDs"
-    )
+    let expectedIDs: Set<String> = ["gw/shared", "gw/gw/full", "gw", "gw/gw"]
+    try expect(Set(compatPool.models.map(\.model.id)) == expectedIDs, "routing e2e: forced model prefixes failed")
+    let channels = await client.fetchConfigChannelAccounts()
+    try expect(channels.accounts.first?.account.authIndex == "compat-1", "routing e2e: missing camel-case config index")
 
     let snapshot = try await client.fetchModelRoutingSnapshot()
     try expect(snapshot.strategy == "fill-first", "routing e2e: strategy failed")
@@ -662,6 +667,7 @@ func validateRoutingSnapshotEndToEnd() async throws {
         snapshot.providers.first { $0.provider.key == "codex" },
         "routing e2e: codex routing group missing"
     )
+    try expect(codexGroup.accountCount == 1, "routing e2e: disabled credentials cannot contribute routes")
     try expect(codexGroup.prefixes == ["team"], "routing e2e: per-account prefix override failed")
     try expect(codexGroup.priorities == [7], "routing e2e: per-account priority override failed")
     try expect(
@@ -682,6 +688,7 @@ func validateRoutingSnapshotEndToEnd() async throws {
         "routing e2e: compat routing group missing"
     )
     try expect(compatGroup.accountCount == 2, "routing e2e: compat credential count failed")
+    try expect(Set(compatGroup.routes.map(\.publicModelID)) == expectedIDs, "routing e2e: model pool and routes must agree")
     try expect(compatGroup.baseURLs == ["https://gw.example.com/v1"], "routing e2e: compat base URL failed")
     let sharedRoutes = compatGroup.routes.filter { $0.publicModelID == "gw/shared" }
     try expect(
@@ -698,8 +705,8 @@ func validateRoutingSnapshotEndToEnd() async throws {
 
 func validateAPIKeyManagementEndToEnd() async throws {
     let session = RouteSession(routes: [
-        "/v0/management/api-keys": (200, Data(#"{"api-keys":["sk-cpa-alpha-000111222333","sk-b"]}"#.utf8))
-    ])
+        "/v8/management/config/access/api-keys": (200, Data(#"["sk-cpa-alpha-000111222333","sk-b"]"#.utf8))
+    ], responseHeaders: ["/v8/management/config/access/api-keys": ["ETag": #""rev""#]])
     let client = CPAClient(
         baseURL: try CPABaseURLNormalizer.normalize("https://proxy.example.com"),
         managementKey: "secret",
@@ -722,34 +729,27 @@ func validateAPIKeyManagementEndToEnd() async throws {
     }
 
     let requests = await session.requests
-    let patchRequest = try require(
-        requests.first { $0.httpMethod == "PATCH" },
-        "api-key add should use PATCH"
-    )
-    try expect(
-        patchRequest.url?.path == "/v0/management/api-keys",
-        "api-key PATCH path failed"
-    )
-    let patchBody = try require(
-        patchRequest.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] },
-        "api-key PATCH body missing"
-    )
-    try expect(
-        patchBody == ["old": "sk-new-key-999888777666", "new": "sk-new-key-999888777666"],
-        "api-key PATCH should send trimmed old==new append semantics"
-    )
-    let deleteRequest = try require(
-        requests.first { $0.httpMethod == "DELETE" },
-        "api-key delete should use DELETE"
-    )
-    try expect(
-        deleteRequest.url?.absoluteString == "https://proxy.example.com/v0/management/api-keys?value=sk-cpa-alpha-000111222333",
-        "api-key DELETE should target exact value"
-    )
-    try expect(
-        requests.filter { $0.httpMethod == "PATCH" }.count == 1,
-        "rejected empty api key must not reach the server"
-    )
+    let writes = requests.filter { $0.httpMethod == "PUT" }
+    try expect(writes.count == 2, "Only the two valid operations should update the list")
+    for write in writes {
+        try expect(write.url?.path == "/v8/management/config/access/api-keys", "Only update client API keys")
+        try expect(write.value(forHTTPHeaderField: "If-Match") == #""rev""#, "Guard against concurrent updates")
+        try expect(write.url?.query == nil, "API keys must stay out of v8 query strings")
+    }
+    let added = try JSONDecoder().decode([String].self, from: require(writes[0].httpBody, "Missing add body"))
+    let removed = try JSONDecoder().decode([String].self, from: require(writes[1].httpBody, "Missing delete body"))
+    try expect(added == keys + ["sk-new-key-999888777666"], "Append the trimmed key to a fresh list")
+    try expect(removed == ["sk-b"], "Delete the exact key from a fresh list")
+
+    let earlyV8 = RouteSession(routes: [
+        "/v8/management/config/access/api-keys": (200, Data(#"["a+b","other"]"#.utf8)),
+        "/v0/management/api-keys": (200, Data("{}".utf8))
+    ])
+    let legacy = try CPAClient(baseURLString: "https://proxy.example.com", managementKey: "secret", session: earlyV8)
+    try await legacy.deleteAPIKey("a+b")
+    let legacyRequests = await earlyV8.requests
+    try expect(legacyRequests.map(\.httpMethod) == ["GET", "DELETE"], "Early v8 must use atomic single-key deletes")
+    try expect(legacyRequests.last?.url?.query == "value=a%2Bb", "Key values must preserve plus signs")
 
     let generated = generateAPIKey()
     let generatedAgain = generateAPIKey()
@@ -1509,6 +1509,8 @@ func runValidation() async throws {
     try expect(kimiUsage.additionalWindows.last?.remainingPercent == 60, "kimi summary remaining failed")
     try expect(kimiUsage.additionalWindows.last?.amountText == "40 / 100", "kimi amount text failed")
     try expect(kimiUsage.additionalWindows.last?.detailText == "1小时后重置", "kimi reset text should be localized")
+    let kimiReset = try require(kimiUsage.additionalWindows.last?.resetAt, "Kimi countdown must include the reset time")
+    try expect(kimiReset.timeIntervalSince(kimiUsage.fetchedAt) == 3600, "Kimi reset durations start at the observation time")
     let kimiCommaUsageJSON = """
     {
       "usage": {
@@ -2207,7 +2209,6 @@ func runValidation() async throws {
     let usageParserSource = try fileText("Sources/CPAKit/CPAUsageParser.swift")
     try expect(!usageParserSource.contains(": \"now\""), "usage parser should not surface untranslated reset text")
     try expect(usageParserSource.contains("displayKimiDuration(duration, unit: unit))限额"), "Kimi quota windows should use localized duration labels")
-    try expect(usageParserSource.contains("displayDuration(seconds: seconds))后重置"), "quota reset hints should use localized Chinese countdown text")
     try expect(usageParserSource.contains("parseAntigravityQuotaSummaryPayload"), "usage parsing should support Antigravity groups and buckets")
     try expect(usageParserSource.contains("xai-weekly-credits"), "usage parsing should expose Grok weekly credits")
     try expect(usageParserSource.contains("code-review-5h"), "usage parsing should expose Codex code-review windows")

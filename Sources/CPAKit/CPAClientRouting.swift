@@ -3,12 +3,12 @@ import Foundation
 public extension CPAClient {
     func fetchModelPool() async throws -> ModelPoolSnapshot {
         async let configTask = fetchConfigChannelAccounts()
-        async let forcePrefixTask = fetchForceModelPrefix()
+        async let policyTask = fetchRoutingPolicy()
         let accounts = try await fetchAuthFiles()
         return await buildModelPool(
             accounts: accounts,
             config: await configTask,
-            forceModelPrefix: await forcePrefixTask
+            forceModelPrefix: await policyTask.forcePrefix
         )
     }
 
@@ -17,16 +17,14 @@ public extension CPAClient {
         async let configTask = fetchConfigChannelAccounts()
         async let aliasesTask = fetchOAuthAliases()
         async let excludedTask = fetchOAuthExcludedModels()
-        async let strategyTask = fetchRoutingStrategy()
-        async let forcePrefixTask = fetchForceModelPrefix()
+        async let policyTask = fetchRoutingPolicy()
 
         let accounts = try await accountsTask
         let config = await configTask
         let aliases = await aliasesTask
         let excluded = await excludedTask
-        let strategy = await strategyTask
-        let forceModelPrefix = await forcePrefixTask
-        let routingAccounts = accounts.filter { !$0.disabled }
+        let (strategy, forceModelPrefix) = await policyTask
+        let routingAccounts = accounts.filter { !$0.isDisabled }
 
         async let overridesTask = fetchOAuthAccountRoutingOverrides(
             routingAccounts.filter { !$0.runtimeOnly }
@@ -204,7 +202,7 @@ private extension CPAClient {
         config: ConfigChannelFetch,
         forceModelPrefix: Bool
     ) async -> ModelPoolSnapshot {
-        let eligible = accounts.filter { !$0.disabled && !$0.unavailable }
+        let eligible = accounts.filter { !$0.isDisabled && !$0.unavailable }
         var results: [AuthModelsResult] = []
         var start = 0
 
@@ -237,14 +235,7 @@ private extension CPAClient {
         }
 
         results.append(contentsOf: config.accounts.map { account in
-            let models: [CPAModelDefinition]
-            if forceModelPrefix, let prefix = account.account.prefix, !prefix.isEmpty {
-                let requiredPrefix = prefix.lowercased() + "/"
-                models = account.models.filter { $0.id.lowercased().hasPrefix(requiredPrefix) }
-            } else {
-                models = account.models
-            }
-            return AuthModelsResult(account: account.account, models: models)
+            AuthModelsResult(account: account.account, models: account.advertisedModels(forceModelPrefix: forceModelPrefix))
         })
         results.append(contentsOf: config.failedSections.map {
             ConfigChannelSynthesizer.failureResult(providerKey: $0)
@@ -254,10 +245,9 @@ private extension CPAClient {
 
     func fetchCompatibilitySection() async -> ConfigSectionResult {
         do {
-            let data = try await managementData(path: "/v0/management/openai-compatibility")
-            guard let object = Self.object(from: data) else {
-                return ConfigSectionResult(accounts: [], failedSection: "openai-compatibility")
-            }
+            let object = try await configGroups(
+                path: "/v8/management/config/api-keys/openai-compatibility", key: "openai-compatibility"
+            )
             return ConfigSectionResult(
                 accounts: ConfigChannelSynthesizer.compatAccounts(root: object),
                 failedSection: nil
@@ -272,10 +262,7 @@ private extension CPAClient {
 
     func fetchAPIKeySection(_ kind: APIKeyChannelKind) async -> ConfigSectionResult {
         do {
-            let data = try await managementData(path: kind.managementPath)
-            guard let object = Self.object(from: data) else {
-                return ConfigSectionResult(accounts: [], failedSection: kind.rawValue)
-            }
+            let object = try await configGroups(path: kind.managementPath, key: kind.rawValue)
             let entries = ConfigChannelSynthesizer.apiKeyEntries(kind: kind, root: object)
             guard !entries.isEmpty else {
                 return ConfigSectionResult(accounts: [], failedSection: nil)
@@ -303,39 +290,18 @@ private extension CPAClient {
     }
 
     func fetchOAuthAliases() async -> [String: [OAuthModelAliasEntry]] {
-        guard let data = try? await managementData(path: "/v0/management/oauth-model-alias"),
-              let object = Self.object(from: data)
-        else {
-            return [:]
-        }
-        return OAuthModelRoutingParser.aliases(root: object)
+        guard let value = try? await configObject(path: "oauth/model-alias") else { return [:] }
+        return OAuthModelRoutingParser.aliases(root: ["oauth-model-alias": value])
     }
 
     func fetchOAuthExcludedModels() async -> [String: [String]] {
-        guard let data = try? await managementData(path: "/v0/management/oauth-excluded-models"),
-              let object = Self.object(from: data)
-        else {
-            return [:]
-        }
-        return OAuthModelRoutingParser.excludedModels(root: object)
+        guard let value = try? await configObject(path: "oauth/excluded-models") else { return [:] }
+        return OAuthModelRoutingParser.excludedModels(root: ["oauth-excluded-models": value])
     }
 
-    func fetchRoutingStrategy() async -> String {
-        guard let data = try? await managementData(path: "/v0/management/routing/strategy"),
-              let object = Self.object(from: data)
-        else {
-            return "round-robin"
-        }
-        return firstString(object["strategy"]) ?? "round-robin"
-    }
-
-    func fetchForceModelPrefix() async -> Bool {
-        guard let data = try? await managementData(path: "/v0/management/force-model-prefix"),
-              let object = Self.object(from: data)
-        else {
-            return false
-        }
-        return boolValue(object["force-model-prefix"]) ?? false
+    func fetchRoutingPolicy() async -> (strategy: String, forcePrefix: Bool) {
+        let object = try? await configObject(path: "routing")
+        return (firstString(object?["strategy"]) ?? "round-robin", boolValue(object?["force-model-prefix"]) ?? false)
     }
 
     func fetchOAuthAccountRoutingOverrides(
@@ -392,17 +358,25 @@ private extension CPAClient {
         )
     }
 
-    func managementData(path: String) async throws -> Data {
-        try await dataRequest(path: path).0
+    func configObject(path: String) async throws -> [String: Any] {
+        let data = try await dataRequest(path: "/v8/management/config/" + path).0
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CPAAPIError.invalidResponse
+        }
+        return object
     }
 
-    static func object(from data: Data) -> [String: Any]? {
-        try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    func configGroups(path: String, key: String) async throws -> [String: Any] {
+        let data = try await dataRequest(path: path).0
+        guard let groups = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw CPAAPIError.invalidResponse
+        }
+        return [key: groups]
     }
 
     static func downloadableAuthJSONName(for account: CPAAccount) -> String? {
         let name = account.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard name.lowercased().hasSuffix(".json"),
+        guard !account.runtimeOnly, name.lowercased().hasSuffix(".json"),
               !name.contains("/"),
               !name.contains("\\")
         else {

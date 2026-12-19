@@ -334,6 +334,7 @@ func compactTokenCount(_ value: Int) -> String {
 func routingStrategyText(_ raw: String) -> String {
     switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
     case "fill-first": return "优先填充"
+    case "weighted-round-robin": return "加权轮询"
     case "round-robin": return "轮询"
     default: return raw.isEmpty ? "未知策略" : raw
     }

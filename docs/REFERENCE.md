@@ -9,7 +9,7 @@
 - Demo mode covers Codex, Claude, Antigravity, Kimi, Grok, and a disabled Gemini account.
 - Demo account detail includes bundled model metadata and runtime badges, so review can inspect model status without a live server.
 - Show healthy/total account status as the headline signal, matching macOS without treating low remaining quota as a connection failure.
-- Show provider-specific equal-weight quota averages: Codex and Claude 5h/7d, Antigravity Gemini and Claude/GPT 5h/7d, and Grok weekly/monthly credits.
+- Show provider-specific equal-weight quota averages for Codex and Claude 5h/7d, Antigravity Gemini and Claude/GPT 5h/7d, Grok weekly/monthly credits, Devin daily/weekly, Copilot premium requests, and Google AI Ultra monthly quota.
 - Open a phone-adapted **Model Pool** screen with channel grouping, credential coverage, descriptions, context/output limits, modalities, web-search, and thinking capabilities.
 - Open a phone-adapted **Upstream Model Routing** screen with strategy, force-prefix policy, config/OAuth routes, route pools, priorities, exclusions, sanitized endpoints, and per-account overrides.
 - Open a phone-adapted **API Keys** screen that lists the service's proxy API keys masked, copies full values on demand, adds typed keys, generates-and-copies a strong random key in one tap, and deletes keys behind a confirmation dialog.
@@ -45,9 +45,13 @@
 
 ## Account authorization and current providers
 
-Open the dashboard menu and choose **新增账号**. Both native clients support Codex, Claude, Antigravity, Grok/xAI, Kimi, Kimi.ai, Devin, and Meta authorization. Open or share the browser link; redirect providers require the complete loopback callback URL. Devin uses the actual server port at `http://127.0.0.1:<port>/callback`. Device providers show any required user code and complete through polling. Closing the sheet cancels the pending session. The app verifies callback state and only reports success after the server confirms credential persistence.
+Open the dashboard menu and choose **新增账号**. Both native clients support Codex, Claude, Antigravity, Grok/xAI, Kimi, Kimi.ai, Devin, Meta, GitHub Copilot, and Google AI Ultra. Open or share the browser link. Redirect providers require the complete loopback callback URL. Devin uses the actual server port at `http://127.0.0.1:<port>/callback`. Device providers such as Copilot show any required user code and complete through polling. Closing the sheet cancels the pending session. The app verifies callback state and only reports success after the server confirms credential persistence.
 
-Devin refresh uses `/v8/management/credentials/refresh` with one filename and auth index. Only the safe quota projection is retained, including plan, daily/weekly remaining percentages, reset times, and server observation time. Invalid or expired windows remain unknown, and quota signals do not become scheduler cooldowns. Meta quota uses the credential's persisted `dca:` token (never the LLM API key) and keeps only plan, rolling-window, and weekly usage; missing usage stays unknown. Kimi.ai keeps its own coding API domain. Model/routing inventory also covers Meta and Grok API-key config channels.
+- Devin reads daily and weekly balances from `GetUserStatus` through `/v8/management/requests/api-call`. When live usage is unavailable, the app can display the gateway's last quota observation with its original timestamp. Expired windows stay unknown. Observed balances do not set scheduler cooldowns.
+- GitHub Copilot shows premium requests for file-backed credentials. The built-in query skips runtime-only credentials and accounts assigned to a quota plugin.
+- Google AI Ultra uses the server's `oauth.providers.google-ultra.client-version` for its monthly quota request. A valid reset time confirms zero remaining when the response omits the percentage.
+- Meta reads usage with the persisted `dca:` token and keeps only plan, rolling-window, and weekly usage. Missing usage stays unknown.
+- Kimi.ai uses its own coding API domain. Kimi plan lookup is optional, so a missing profile leaves usage visible.
 
 ## Multiple Services
 
@@ -62,19 +66,19 @@ The app can monitor multiple CLIProxyAPI services ("号池" / pools) and switch 
 
 ## Backend Requirements
 
-- CLIProxyAPI v8.0.0 or later is required. Credentials, live quota calls, OAuth, and model definitions use `/v8/management`; configuration reads and API key management use `/v0/management`, which v8 servers continue to serve. A server without the v8 routes reports that v8.0.0 or later is required.
+- CLIProxyAPI v8.0.0 or later is required. Credentials, live quota calls, OAuth, and model definitions use `/v8/management`. Grouped configuration and client keys use `/v8/management/config`.
 - CLIProxyAPI management routes must be enabled.
 - Remote access must be allowed when connecting from iPhone:
   - `management.allow-remote: true` (legacy layout: `remote-management.allow-remote`)
   - `management.secret-key` configured (legacy layout: `remote-management.secret-key`), or `MANAGEMENT_PASSWORD` set
 - The app sends `Authorization: Bearer <management-key>`.
 - Management requests use an ephemeral URLSession with no persistent URL cache or cookie storage, plus explicit no-store request headers.
-- Live quota requires `/v8/management/requests/api-call`. Supported provider contracts match macOS: Codex/OpenAI WHAM plus reset-credit metadata, Claude usage/profile, Antigravity quota summary/subscription with legacy fallback, Kimi usage, Meta Muse quota, and xAI/Grok weekly plus monthly billing.
-- Model and routing insights additionally read `/v8/management/credentials/models`, config-channel endpoints, `/v8/management/routing/model-definitions/:channel`, OAuth alias/exclusion settings, `/routing/strategy`, `/force-model-prefix`, and safe file-backed `/v8/management/credentials/download` metadata.
-- API key management uses `GET/PATCH/DELETE /v0/management/api-keys` with the server's `old == new` append semantics; generated keys use `SecRandomCopyBytes` and are only placed on the pasteboard by an explicit user action.
+- Live quota requires `/v8/management/requests/api-call`. Provider support depends on the gateway version and account type.
+- Model and routing insights read `/v8/management/credentials/models`, `/v8/management/routing/model-definitions/:channel`, and overrides from file-backed credentials. The app reads `api-keys/<provider>`, `oauth/model-alias`, `oauth/excluded-models`, and `routing` under `/v8/management/config`.
+- The app reads `/v8/management/config/access/api-keys` and sends `If-Match` with the current `ETag` when updating the list. If another editor changes the configuration, reload the keys before retrying. Early v8 servers without an `ETag` use single-key `PATCH` and `DELETE` requests to `/v0/management/api-keys`. Generated keys use `SecRandomCopyBytes` and are placed on the pasteboard only by an explicit user action.
 - Use HTTPS for internet-facing servers. The app rejects public `http://` URLs; HTTP is accepted only for localhost, private IP, link-local, single-label LAN names, and `.local`/`.lan`/`.home.arpa` LAN endpoints.
 
-The app accepts a server origin such as `https://cpa.example.com`, a copied panel URL such as `https://cpa.example.com/management.html#/quota`, or a copied management API URL such as `https://cpa.example.com/v0/management/auth-files`.
+The app accepts a server origin such as `https://cpa.example.com`, a copied panel URL such as `https://cpa.example.com/management.html#/quota`, or a copied management API URL such as `https://cpa.example.com/v8/management/credentials`.
 
 ## Storage and notification behavior
 

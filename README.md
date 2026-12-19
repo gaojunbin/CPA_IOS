@@ -14,7 +14,7 @@ Keep your self-hosted [CLIProxyAPI (CPA)](https://github.com/router-for-me/CLIPr
 
 ## Supported services
 
-Manage CPA accounts for **Claude Code, Codex, Devin, Antigravity, Grok, Kimi, Kimi.ai, and Meta**, plus model and channel information for Gemini, Vertex AI, and OpenAI-compatible providers.
+Manage CPA accounts for **Claude Code, Codex, Devin, Antigravity, Grok, Kimi, Kimi.ai, Meta, GitHub Copilot, and Google AI Ultra**, plus model and channel information for Gemini, Vertex AI, and OpenAI-compatible providers.
 
 Available features depend on your CPA server version and provider. Live quota is shown where the provider supports it; not every service exposes quota data.
 

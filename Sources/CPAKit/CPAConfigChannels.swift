@@ -23,7 +23,9 @@ public enum APIKeyChannelKind: String, CaseIterable, Sendable {
         }
     }
 
-    public var managementPath: String { "/v0/management/\(rawValue)" }
+    public var managementPath: String {
+        "/v8/management/config/api-keys/" + rawValue.dropLast("-api-key".count)
+    }
 
     public var definitionsChannel: String {
         switch self {
@@ -44,6 +46,7 @@ public struct APIKeyChannelEntry: Equatable, Sendable {
     public let excludedPatterns: [String]
     public let prefix: String?
     public let maskedKey: String?
+    public let authIndex: String?
     public let baseURL: String?
     public let priority: Int?
     public let proxyURL: String?
@@ -53,6 +56,7 @@ public struct APIKeyChannelEntry: Equatable, Sendable {
         excludedPatterns: [String],
         prefix: String?,
         maskedKey: String? = nil,
+        authIndex: String? = nil,
         baseURL: String? = nil,
         overrideRoutes: [ModelRouteDefinition] = [],
         overrideModels: [CPAModelDefinition] = [],
@@ -65,6 +69,7 @@ public struct APIKeyChannelEntry: Equatable, Sendable {
         self.excludedPatterns = excludedPatterns
         self.prefix = prefix
         self.maskedKey = maskedKey
+        self.authIndex = authIndex
         self.baseURL = baseURL
         self.priority = priority
         self.proxyURL = proxyURL
@@ -90,6 +95,16 @@ public struct ConfigChannelAccount: Equatable, Sendable {
         self.baseURL = baseURL
         self.routes = routes
         self.excludedPatterns = excludedPatterns
+    }
+
+    func advertisedModels(forceModelPrefix: Bool) -> [CPAModelDefinition] {
+        guard forceModelPrefix, account.prefix?.isEmpty == false else { return models }
+        // A configured alias may already start with the prefix. Match the published
+        // route IDs exactly instead of treating such aliases as generated variants.
+        let published = Set(routes.flatMap {
+            ModelRoutingResolver.expand($0, forceModelPrefix: true).map(\.publicModelID)
+        })
+        return models.filter { published.contains($0.id) }
     }
 }
 
@@ -321,6 +336,18 @@ public func maskedSecret(_ value: String) -> String {
 }
 
 public enum ConfigChannelSynthesizer {
+    /// A null key field inherits its group value. An explicit empty array clears it.
+    private static func expandGroups(_ raw: [Any]) -> [[String: Any]] {
+        raw.compactMap { $0 as? [String: Any] }.flatMap { group -> [[String: Any]] in
+            guard let keys = group["keys"] as? [[String: Any]] else { return [group] }
+            var defaults = group
+            defaults.removeValue(forKey: "keys")
+            return keys.map { key in
+                defaults.merging(key.filter { !($0.value is NSNull) }) { _, value in value }
+            }
+        }
+    }
+
     public static func compatAccounts(root: [String: Any]) -> [ConfigChannelAccount] {
         let entries = firstArray(root["openai-compatibility"], root["openai_compatibility"]) ?? []
         var accounts: [ConfigChannelAccount] = []
@@ -349,20 +376,22 @@ public enum ConfigChannelSynthesizer {
                 }
             )
 
-            let keyEntries = firstArray(item["api-key-entries"], item["apiKeyEntries"]) ?? []
-            let credentials: [(maskedKey: String?, proxyURL: String?)] = keyEntries.isEmpty
-                ? [(nil, nil)]
+            let keyEntries = firstArray(item["keys"], item["api-key-entries"], item["apiKeyEntries"]) ?? []
+            let credentials: [(maskedKey: String?, proxyURL: String?, authIndex: String?)] = keyEntries.isEmpty
+                ? [(nil, nil, firstString(item["auth_index"], item["authIndex"], item["auth-index"]))]
                 : keyEntries.map { rawEntry in
-                    guard let entry = rawEntry as? [String: Any] else { return (nil, nil) }
+                    guard let entry = rawEntry as? [String: Any] else { return (nil, nil, nil) }
                     return (
                         firstString(entry["api-key"], entry["apiKey"]).map(maskedSecret),
-                        firstString(entry["proxy-url"], entry["proxyURL"], entry["proxyUrl"])
+                        firstString(entry["proxy-url"], entry["proxyURL"], entry["proxyUrl"]),
+                        firstString(entry["auth_index"], entry["authIndex"], entry["auth-index"])
                     )
                 }
 
             for (keyIndex, credential) in credentials.enumerated() {
                 let account = CPAAccount(
                     id: "\(providerKey)#\(index)-\(keyIndex)",
+                    authIndex: credential.authIndex,
                     name: name,
                     type: providerKey,
                     provider: providerKey,
@@ -399,8 +428,7 @@ public enum ConfigChannelSynthesizer {
         kind: APIKeyChannelKind,
         root: [String: Any]
     ) -> [APIKeyChannelEntry] {
-        (firstArray(root[kind.rawValue]) ?? []).compactMap { raw in
-            guard let item = raw as? [String: Any] else { return nil }
+        expandGroups(firstArray(root[kind.rawValue]) ?? []).map { item in
             let excluded = (firstArray(item["excluded-models"], item["excludedModels"]) ?? [])
                 .compactMap { firstString($0) }
             let prefix = firstString(item["prefix"])
@@ -414,6 +442,7 @@ public enum ConfigChannelSynthesizer {
                 excludedPatterns: excluded,
                 prefix: prefix,
                 maskedKey: firstString(item["api-key"], item["apiKey"]).map(maskedSecret),
+                authIndex: firstString(item["auth_index"], item["authIndex"], item["auth-index"]),
                 baseURL: firstString(item["base-url"], item["baseURL"], item["baseUrl"]),
                 overrideRoutes: routes,
                 overrideModels: ConfiguredModelMetadata.definitions(
@@ -461,6 +490,7 @@ public enum ConfigChannelSynthesizer {
             })
             let account = CPAAccount(
                 id: "\(kind.rawValue)#\(index)",
+                authIndex: entry.authIndex,
                 name: kind.rawValue,
                 type: kind.rawValue,
                 provider: kind.rawValue,

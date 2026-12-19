@@ -16,9 +16,9 @@ public struct AccountHealthRatio: Equatable, Sendable {
 public extension AccountQuota {
     var isHealthy: Bool {
         let status = account.status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        return !account.disabled && !account.unavailable && (errorMessage ?? "").isEmpty
+        return !account.isDisabled && !account.unavailable && (errorMessage ?? "").isEmpty
             && !account.activeCooldowns.contains(where: { $0.scope == "credential" })
-            && status != "disabled" && status != "error" && status != "failed"
+            && status != "error" && status != "failed"
             && (account.lastError?.message ?? "").isEmpty
     }
 }
@@ -42,6 +42,8 @@ public enum ProviderQuotaMetricKind: String, CaseIterable, Equatable, Hashable, 
     case xaiMonthly
     case devinDaily
     case devinWeekly
+    case copilotPremium
+    case googleUltraMonthly
 
     public var cardLabel: String {
         switch self {
@@ -55,6 +57,8 @@ public enum ProviderQuotaMetricKind: String, CaseIterable, Equatable, Hashable, 
         case .xaiMonthly: return "月积分"
         case .devinDaily: return "每日额度"
         case .devinWeekly: return "每周额度"
+        case .copilotPremium: return "高级请求"
+        case .googleUltraMonthly: return "每月额度"
         }
     }
 
@@ -75,6 +79,10 @@ public enum ProviderQuotaMetricKind: String, CaseIterable, Equatable, Hashable, 
             return [.xaiWeekly, .xaiMonthly]
         case "devin", "cognition":
             return [.devinDaily, .devinWeekly]
+        case "copilot":
+            return [.copilotPremium]
+        case "google-ultra":
+            return [.googleUltraMonthly]
         default:
             return []
         }
@@ -86,7 +94,7 @@ public enum ProviderQuotaMetricKind: String, CaseIterable, Equatable, Hashable, 
         guard Self.metrics(for: providerKey).contains(self) else { return [] }
 
         switch self {
-        case .devinDaily:
+        case .devinDaily, .copilotPremium, .googleUltraMonthly:
             return usage.primary.map { [$0] } ?? []
         case .devinWeekly:
             return usage.weekly.map { [$0] } ?? []

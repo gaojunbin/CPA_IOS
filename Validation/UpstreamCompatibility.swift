@@ -2,7 +2,19 @@ import Foundation
 import CPAKit
 
 func validateConfiguredModels(_ check: (Bool, String) throws -> Void) throws {
-    // Fixture shapes follow CLIProxyAPI v7.3.10 config handlers and model registration.
+    let grouped = Data("""
+    [{"base-url":"https://example.invalid","prefix":"team","excluded-models":["test-*"],
+      "models":[{"name":"upstream","alias":"test-chat","display-name":"Friendly"}],
+      "keys":[{"auth_index":"first","prefix":null},{"auth-index":"second","excluded-models":[]}]}]
+    """.utf8)
+    let groups = try JSONSerialization.jsonObject(with: grouped)
+    let entries = ConfigChannelSynthesizer.apiKeyEntries(kind: .codex, root: ["codex-api-key": groups])
+    let credentials = ConfigChannelSynthesizer.apiKeyAccounts(kind: .codex, entries: entries, staticModels: [])
+    let first = try require(credentials.first { $0.account.authIndex == "first" }, "Missing inherited credential")
+    let second = try require(credentials.first { $0.account.authIndex == "second" }, "Missing overridden credential")
+    try check(first.account.prefix == "team" && first.models.isEmpty, "Group prefix and wildcard exclusions must be inherited")
+    try check(second.models.first { $0.id == "team/test-chat" }?.displayName == "Friendly", "An empty list clears inherited exclusions")
+
     for kind in APIKeyChannelKind.allCases {
         let root: [String: Any] = [kind.rawValue: [[
             "api-key": "",
@@ -61,11 +73,13 @@ func validateConfiguredModels(_ check: (Bool, String) throws -> Void) throws {
 
     let compat = ConfigChannelSynthesizer.compatAccounts(root: ["openai-compatibility": [[
         "name": "gateway", "prefix": "team", "base-url": "http://localhost:8080/v1",
+        "auth_index": "gateway-index", "keys": [],
         "models": [["name": "upstream", "alias": "chat", "display-name": "Gateway Chat",
                     "max-context-length": 128_000, "input-modalities": ["TEXT", "IMAGE"],
                     "output-modalities": ["TEXT"]]]
     ]]])
     try check(compat.count == 1, "Keyless compatibility channels must remain visible")
+    try check(compat[0].account.authIndex == "gateway-index", "Keyless providers have a group-level auth index")
     try check(compat[0].models.map(\.id) == ["chat", "team/chat"], "Compatibility prefixes must remain intact")
     for model in compat[0].models {
         try check(model.displayName == "Gateway Chat" && model.contextLength == 128_000, "Compatibility model metadata must remain intact")
@@ -223,6 +237,27 @@ private func validateAntigravityRequestIdentity() async throws {
     let targets = calls.compactMap { $0["url"] as? String }
     try expect(targets.contains { $0.contains("retrieveUserQuotaSummary") } && targets.contains { $0.contains("fetchAvailableModels") }, "Antigravity must try the summary before the legacy endpoint")
     try expect(calls.allSatisfy { apiCallHeaders($0)["User-Agent"] == "antigravity/hub/2.23.0 darwin/arm64" }, "Antigravity requests must use the Hub identity")
+
+    let partial = UpstreamRouteSession(upstreamRoutes: [
+        "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary": apiCallEnvelope(
+            #"{"groups":[{"displayName":"Claude","buckets":[{"bucketId":"weekly","window":"weekly","remainingFraction":0}]}]}"#
+        ),
+        "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:retrieveUserQuotaSummary": apiCallEnvelope("""
+        {"groups":[
+            {"displayName":"Claude","buckets":[
+              {"bucketId":"weekly","window":"weekly","remainingFraction":0.3},
+              {"bucketId":"claude-5h","window":"5h","remainingFraction":0.8}]},
+            {"displayName":"Gemini","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.75}]}
+        ]}
+        """)
+    ])
+    let partialClient = CPAClient(baseURL: client.baseURL, managementKey: "key", session: partial)
+    let combined = await partialClient.fetchAccountQuota(for: account)
+    let windows = combined.usage?.additionalWindows ?? []
+    try expect(windows.compactMap(\.remainingPercent) == [80, 0, 75], "Merge distinct buckets across Antigravity hosts")
+    try expect(windows.first?.isUsable == false, "Apply weekly exhaustion after merging partial summaries")
+    let attempts = apiCallPayloads(await partial.requests)
+    try expect(attempts.count == 3, "Stop after finding Gemini and load the subscription once")
 }
 
 private func validateXAIRequestIdentity() async throws {
@@ -247,8 +282,8 @@ private func validateXAIRequestIdentity() async throws {
     for call in calls {
         let headers = apiCallHeaders(call)
         try expect(headers["x-xai-token-auth"] == "xai-grok-cli" && headers["x-userid"] == "xai-user-123", "Grok billing keeps its CLI auth headers")
-        try expect(headers["x-grok-client-version"] == "1.0.46", "Grok billing must send a supported CLI version")
-        try expect(headers["User-Agent"] == "grok-pager/1.0.46 grok-shell/1.0.46 (macos; aarch64)", "Grok billing must use the matching CLI identity")
+        try expect(headers["x-grok-client-version"] == "1.0.70", "Grok billing must send a supported CLI version")
+        try expect(headers["User-Agent"] == "grok-pager/1.0.70 grok-shell/1.0.70 (macos; aarch64)", "Grok billing must use the matching CLI identity")
     }
 }
 

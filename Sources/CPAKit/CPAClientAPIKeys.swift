@@ -15,29 +15,63 @@ public func generateAPIKey(prefix: String = "sk-cpa-", byteCount: Int = 24) -> S
 }
 
 public extension CPAClient {
-    /// Returns the configured proxy API key list (`GET /v0/management/api-keys`).
+    private static let apiKeysPath = "/v8/management/config/access/api-keys"
+
     func fetchAPIKeys() async throws -> [String] {
-        let (data, _) = try await dataRequest(path: "/v0/management/api-keys")
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw CPAAPIError.decoding("api-keys 响应不是 JSON 对象")
-        }
-        let raw = firstArray(object["api-keys"], object["api_keys"], object["apiKeys"]) ?? []
-        return raw.compactMap { firstString($0) }
+        try await apiKeyList().keys
     }
 
-    /// Appends an API key. The server's PATCH replaces `old` in place when found and
-    /// appends `new` otherwise, so sending `old == new == key` adds the key idempotently.
     func addAPIKey(_ key: String) async throws {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            throw CPAAPIError.decoding("API 密钥不能为空")
+        guard !trimmed.isEmpty else { throw CPAAPIError.decoding("API 密钥不能为空") }
+        try await setAPIKey(trimmed, present: true)
+    }
+
+    func deleteAPIKey(_ key: String) async throws {
+        try await setAPIKey(key, present: false)
+    }
+
+    private func apiKeyList() async throws -> (keys: [String], etag: String?) {
+        do {
+            let (data, response) = try await dataRequest(path: Self.apiKeysPath)
+            let keys = try JSONDecoder().decode([String]?.self, from: data) ?? []
+            return (keys, response.value(forHTTPHeaderField: "ETag"))
+        } catch CPAAPIError.httpStatus(404, _) {
+            // An omitted key list has no ETag. Read the parent document to create it safely.
+            struct Config: Decodable {
+                struct Access: Decodable {
+                    let keys: [String]?
+                    enum CodingKeys: String, CodingKey { case keys = "api-keys" }
+                }
+                let access: Access?
+            }
+            let (data, response) = try await dataRequest(path: "/v8/management/config")
+            let keys = try JSONDecoder().decode(Config.self, from: data).access?.keys ?? []
+            return (keys, response.value(forHTTPHeaderField: "ETag"))
         }
+    }
+
+    private func setAPIKey(_ key: String, present: Bool) async throws {
+        let (keys, etag) = try await apiKeyList()
+        guard keys.contains(key) != present else { return }
+        // Early v8 releases have no conditional writes. Keep their atomic single-key operations.
+        guard let etag, !etag.isEmpty else {
+            if present { try await appendLegacyAPIKey(key) }
+            else { try await removeLegacyAPIKey(key) }
+            return
+        }
+        let updated = present ? keys + [key] : keys.filter { $0 != key }
+        _ = try await dataRequest(
+            path: Self.apiKeysPath, method: "PUT", body: try JSONEncoder().encode(updated), ifMatch: etag
+        )
+    }
+
+    private func appendLegacyAPIKey(_ trimmed: String) async throws {
         let body = try JSONSerialization.data(withJSONObject: ["old": trimmed, "new": trimmed])
         _ = try await dataRequest(path: "/v0/management/api-keys", method: "PATCH", body: body)
     }
 
-    /// Deletes an API key by exact value (`DELETE /v0/management/api-keys?value=…`).
-    func deleteAPIKey(_ key: String) async throws {
+    private func removeLegacyAPIKey(_ key: String) async throws {
         _ = try await dataRequest(
             path: "/v0/management/api-keys",
             method: "DELETE",

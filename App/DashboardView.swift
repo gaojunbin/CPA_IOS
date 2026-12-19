@@ -455,6 +455,10 @@ private struct ProviderPulseTile: View {
             ]
         case "devin":
             return [("日", value(.devinDaily)), ("周", value(.devinWeekly))]
+        case "copilot":
+            return [("高级请求", value(.copilotPremium))]
+        case "google-ultra":
+            return [("月", value(.googleUltraMonthly))]
         case "xai":
             return [("周", value(.xaiWeekly)), ("月", value(.xaiMonthly))]
         default:

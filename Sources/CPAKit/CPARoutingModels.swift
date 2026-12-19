@@ -138,7 +138,7 @@ public enum ModelRoutingResolver {
         }
 
         let prefixedID = "\(prefix)/\(route.alias)"
-        if forceModelPrefix {
+        if forceModelPrefix && prefix != route.alias {
             return [route.resolvingPublicModelID(prefixedID)]
         }
         return [

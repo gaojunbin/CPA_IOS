@@ -41,7 +41,7 @@ public final class CPAClient: Sendable {
     // newer models from clients below Hub 2.23.0.
     private static let antigravityUserAgent = "antigravity/hub/2.23.0 darwin/arm64"
     // cli-chat-proxy rejects Grok CLI versions below 1.0.13 with HTTP 426.
-    private static let xaiClientVersion = "1.0.46"
+    private static let xaiClientVersion = "1.0.70"
     private static let xaiBillingWeeklyURL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits"
     private static let xaiBillingMonthlyURL = "https://cli-chat-proxy.grok.com/v1/billing"
     private static let claudeUserAgent = "claude-cli/2.1.280 (external, cli)"
@@ -69,6 +69,7 @@ public final class CPAClient: Sendable {
             ? await fetchAccountQuotas(accounts)
             : accounts.map { AccountQuota(account: $0, usage: nil, errorMessage: nil) }
 
+        try Task.checkCancellation()
         return ManagementDashboard(
             accounts: accounts,
             accountQuotas: accountQuotas,
@@ -159,9 +160,10 @@ public final class CPAClient: Sendable {
         method: String = "GET",
         queryItems: [URLQueryItem] = [],
         body: Data? = nil,
+        ifMatch: String? = nil,
         timeout: TimeInterval = 20
     ) async throws -> (Data, HTTPURLResponse) {
-        let request = try makeManagementRequest(
+        var request = try makeManagementRequest(
             path: path,
             method: method,
             queryItems: queryItems,
@@ -169,6 +171,7 @@ public final class CPAClient: Sendable {
             timeout: timeout
         )
 
+        if let ifMatch { request.setValue(ifMatch, forHTTPHeaderField: "If-Match") }
         let data: Data
         let response: URLResponse
         do {
@@ -199,7 +202,7 @@ public final class CPAClient: Sendable {
         output.reserveCapacity(sortedAccounts.count)
 
         var start = 0
-        while start < sortedAccounts.count {
+        while start < sortedAccounts.count && !Task.isCancelled {
             let batch = Array(sortedAccounts[start..<Swift.min(start + Self.accountQuotaBatchSize, sortedAccounts.count)])
             let results = await withTaskGroup(of: AccountQuota.self, returning: [AccountQuota].self) { group in
                 for account in batch {
@@ -238,11 +241,10 @@ public final class CPAClient: Sendable {
     }
 
     private func quota(for account: CPAAccount) async -> AccountQuota {
-        let provider = ProviderCatalog.info(for: account.normalizedProvider)
-        guard provider.supportsUsage else {
+        guard account.supportsLiveQuota else {
             return AccountQuota(account: account, usage: nil, errorMessage: nil, supportsUsage: false)
         }
-        guard account.disabled == false else {
+        guard !account.isDisabled else {
             return AccountQuota(account: account, usage: nil, errorMessage: nil, supportsUsage: true)
         }
         guard account.authIndex?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
@@ -258,6 +260,12 @@ public final class CPAClient: Sendable {
     }
 
     private func fetchUsage(for account: CPAAccount) async throws -> UsageSnapshot {
+        if account.providerKey == "google-ultra" {
+            return try await fetchGoogleUltraUsage(index: account.authIndex ?? "")
+        }
+        if account.providerKey == "copilot" {
+            return try await fetchCopilotUsage(name: account.name, index: account.authIndex ?? "")
+        }
         if account.isDevin {
             return try await fetchDevinUsage(for: account)
         }
@@ -344,10 +352,11 @@ public final class CPAClient: Sendable {
 
         async let subscriptionTask = fetchAntigravitySubscription(for: account, headers: headers)
         var lastError: Error?
-        var emptySnapshot: UsageSnapshot?
+        var summary = UsageParser.AntigravityGroups()
         var sawSuccessfulResponse = false
 
         for url in Self.antigravityQuotaURLs {
+            try Task.checkCancellation()
             do {
                 let envelope = try await fetchAPICallEnvelope(payload: APICallRequest(
                     authIndex: account.authIndex ?? "",
@@ -365,29 +374,22 @@ public final class CPAClient: Sendable {
                 }
 
                 sawSuccessfulResponse = true
-                let subscriptionData = await subscriptionTask
-                let subscriptionObject = subscriptionData.flatMap {
-                    try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
-                } ?? [:]
-                let combined: [String: Any] = [
-                    "_provider": "antigravity",
-                    "quota": Self.jsonObject(from: envelope.body) ?? [:],
-                    "subscription": subscriptionObject
-                ]
-                if let snapshot = UsageParser.parse(try jsonString(combined)) {
-                    if snapshot.hasQuotaSignal {
-                        return snapshot
-                    }
-                    emptySnapshot = snapshot
-                } else {
-                    lastError = CPAAPIError.decoding("empty Antigravity quota summary")
-                }
+                guard let groups = Self.jsonObject(from: envelope.body)?["groups"] as? [Any] else { continue }
+                summary.append(groups)
+                if summary.hasGemini { break }
             } catch {
                 lastError = error
             }
         }
 
+        let subscription = await subscriptionTask.flatMap {
+            try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
+        }
+        let snapshot = UsageParser.antigravitySummary(groups: summary.groups, subscription: subscription)
+        if sawSuccessfulResponse && snapshot.hasQuotaSignal { return snapshot }
+
         for url in Self.antigravityLegacyModelURLs {
+            try Task.checkCancellation()
             do {
                 let envelope = try await fetchAPICallEnvelope(payload: APICallRequest(
                     authIndex: account.authIndex ?? "",
@@ -413,12 +415,7 @@ public final class CPAClient: Sendable {
         }
 
         if sawSuccessfulResponse {
-            return emptySnapshot ?? UsageSnapshot(
-                planType: nil,
-                primary: nil,
-                weekly: nil,
-                rawStatus: "empty_models"
-            )
+            return snapshot
         }
         throw lastError ?? CPAAPIError.decoding("empty Antigravity quota")
     }
@@ -511,26 +508,114 @@ public final class CPAClient: Sendable {
         throw CPAAPIError.decoding("empty Claude quota")
     }
 
+    private func fetchGoogleUltraUsage(index: String) async throws -> UsageSnapshot {
+        let path = "/v8/management/config/oauth/providers/google-ultra/client-version"
+        let data = try await dataRequest(path: path).0
+        guard let version = try? JSONDecoder().decode(String.self, from: data),
+              !version.trimmingCharacters(in: .whitespaces).isEmpty,
+              version.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw CPAAPIError.decoding("Google AI Ultra 缺少客户端版本")
+        }
+        let envelope = try await fetchAPICallEnvelope(payload: APICallRequest(
+            authIndex: index, method: "GET",
+            url: "https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota",
+            header: ["Authorization": "Bearer $TOKEN$", "Accept": "application/json",
+                     "User-Agent": version, "x-goog-api-client": version], data: nil
+        ))
+        guard (200..<300).contains(envelope.statusCode), let root = Self.jsonObject(from: envelope.body),
+              let usage = UsageParser.googleUltra(root) else {
+            throw CPAAPIError.decoding("无法读取 Google AI Ultra 额度")
+        }
+        return usage
+    }
+
+    private func fetchCopilotUsage(name: String, index: String) async throws -> UsageSnapshot {
+        // The GitHub account endpoint requires the OAuth token, not the inference token.
+        // Keep it local to this call and suppress transport errors containing response bodies.
+        guard let body = try? await downloadAuthFile(named: name),
+              let credential = Self.jsonObject(from: body), credential["type"] as? String == "copilot",
+              let token = credential["refresh_token"] as? String, !token.isEmpty,
+              token.range(of: #"\A[A-Za-z0-9._~-]+\z"#, options: .regularExpression) != nil,
+              let envelope = try? await fetchAPICallEnvelope(payload: APICallRequest(
+                authIndex: index, method: "GET", url: "https://api.github.com/copilot_internal/user",
+                header: ["Authorization": "Bearer \(token)", "User-Agent": "copilot/1.0.114",
+                         "Accept": "application/json"], data: nil
+              )),
+              (200..<300).contains(envelope.statusCode), let root = Self.jsonObject(from: envelope.body),
+              let usage = UsageParser.copilot(root) else {
+            throw CPAAPIError.decoding("无法读取 GitHub Copilot 额度")
+        }
+        return usage
+    }
+
     private func fetchDevinUsage(for account: CPAAccount) async throws -> UsageSnapshot {
-        let body = try JSONSerialization.data(withJSONObject: [
-            "name": account.name, "auth_index": account.authIndex ?? ""
-        ])
-        let (response, _): (DevinRefreshResponse, HTTPURLResponse) = try await request(
-            path: "/v8/management/credentials/refresh", method: "POST", body: body
-        )
-        guard response.ok else { throw CPAAPIError.decoding("Devin refresh did not complete") }
-        return response.auth.quota.usage()
+        let metadata = [
+            "ideName": "chisel", "ideVersion": "3000.10.21", "apiKey": "$TOKEN$",
+            "locale": "en", "os": "darwin", "extensionVersion": "3000.10.21", "clientName": "chisel"
+        ]
+        let envelope = try await fetchAPICallEnvelope(payload: APICallRequest(
+            authIndex: account.authIndex ?? "", method: "POST",
+            url: "https://server.codeium.com/exa.seat_management_pb.SeatManagementService/GetUserStatus",
+            header: ["Content-Type": "application/json", "Connect-Protocol-Version": "1"],
+            data: try jsonString(["metadata": metadata])
+        ))
+        guard (200..<300).contains(envelope.statusCode), let root = Self.jsonObject(from: envelope.body),
+              let usage = UsageParser.devin(root) else {
+            throw CPAAPIError.decoding("无法读取 Devin 额度")
+        }
+        return usage
     }
 
     private func fetchKimiUsage(for account: CPAAccount) async throws -> UsageSnapshot {
-        try await fetchUsageViaAPICall(payload: APICallRequest(
-            authIndex: account.authIndex ?? "",
-            method: "GET",
-            url: account.providerKey == "kimi-ai"
-                ? "https://api.kimi.ai/coding/v1/usages" : "https://api.kimi.com/coding/v1/usages",
-            header: ["Authorization": "Bearer $TOKEN$"],
-            data: nil
+        guard let base = await kimiBaseURL(name: account.name, provider: account.providerKey) else {
+            throw CPAAPIError.decoding("无法确定 Kimi 额度域名")
+        }
+        let index = account.authIndex ?? ""
+        let envelope = try await fetchAPICallEnvelope(payload: APICallRequest(
+            authIndex: index, method: "GET", url: base + "/usages",
+            header: ["Authorization": "Bearer $TOKEN$"], data: nil
         ))
+        guard (200..<300).contains(envelope.statusCode),
+              let usage = Self.jsonObject(from: envelope.body) else {
+            throw CPAAPIError.decoding("无法读取 Kimi 额度")
+        }
+        let plan = await kimiPlanName(base: base, index: index)
+        guard let snapshot = UsageParser.parseKimiPayload(usage, planName: plan) else {
+            throw CPAAPIError.decoding("Kimi 额度数据无效")
+        }
+        return snapshot
+    }
+
+    /// Use credential metadata only to select one of the two trusted coding hosts.
+    private func kimiBaseURL(name: String, provider: String) async -> String? {
+        guard let body = try? await downloadAuthFile(named: name),
+              let file = Self.jsonObject(from: body) else { return nil }
+        let ai = "https://api.kimi.ai/coding/v1"
+        let com = "https://api.kimi.com/coding/v1"
+        func domain(_ value: String?) -> String? {
+            guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return nil }
+            if ["ai", "kimi-ai", "kimi.ai"].contains(value) || value.hasSuffix(".kimi.ai") { return ai }
+            if ["com", "kimi", "kimi.com"].contains(value) || value.hasSuffix(".kimi.com") { return com }
+            return nil
+        }
+        if let explicit = firstString(file["domain"] as? String) { return domain(explicit) ?? com }
+        if let raw = (file["base_url"] ?? file["base-url"]) as? String,
+           let host = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() {
+            if host == "kimi.ai" || host.hasSuffix(".kimi.ai") { return ai }
+            if host == "kimi.com" || host.hasSuffix(".kimi.com") { return com }
+        }
+        return domain(file["type"] as? String) ?? domain(provider)
+    }
+
+    private func kimiPlanName(base: String, index: String) async -> String? {
+        let payload = APICallRequest(
+            authIndex: index, method: "GET", url: base + "/me",
+            header: ["Authorization": "Bearer $TOKEN$", "Accept": "application/json"], data: nil
+        )
+        guard let result = try? await fetchAPICallEnvelope(payload: payload, requestTimeout: 8),
+              (200..<300).contains(result.statusCode), let profile = Self.jsonObject(from: result.body),
+              firstString(profile["user_id"] as? String) != nil else { return nil }
+        return firstString(profile["user_level_name"] as? String)
     }
 
     /// Meta's quota endpoint takes the persisted DCA token, not the LLM key behind `$TOKEN$`.
@@ -624,25 +709,9 @@ public final class CPAClient: Sendable {
         throw CPAAPIError.decoding("empty Grok quota")
     }
 
-    private func fetchUsageViaAPICall(payload: APICallRequest) async throws -> UsageSnapshot {
-        let envelope = try await fetchAPICallEnvelope(payload: payload)
-        if (200..<300).contains(envelope.statusCode),
-           let snapshot = UsageParser.parse(envelope.body) {
-            return snapshot
-        }
-        if (200..<300).contains(envelope.statusCode) {
-            throw CPAAPIError.decoding("empty quota response")
-        }
-        if let snapshot = UsageParser.parse(envelope.body) {
-            return snapshot
-        }
-        throw CPAAPIError.httpStatus(
-            code: envelope.statusCode,
-            message: Self.errorMessage(from: envelope.body) ?? envelope.body
-        )
-    }
-
-    private func fetchAPICallEnvelope(payload: APICallRequest) async throws -> APICallEnvelope {
+    private func fetchAPICallEnvelope(
+        payload: APICallRequest, requestTimeout: TimeInterval? = nil
+    ) async throws -> APICallEnvelope {
         let body = try JSONEncoder().encode(payload)
         var lastError: Error?
         for attempt in 1...2 {
@@ -651,12 +720,12 @@ public final class CPAClient: Sendable {
                     path: "/v8/management/requests/api-call",
                     method: "POST",
                     body: body,
-                    timeout: 65
+                    timeout: requestTimeout ?? 65
                 )
                 return result.0
             } catch {
                 lastError = error
-                if attempt == 2 || !shouldRetry(error: error) {
+                if requestTimeout != nil || attempt == 2 || !shouldRetry(error: error) {
                     break
                 }
                 try Task.checkCancellation()
@@ -675,7 +744,7 @@ public final class CPAClient: Sendable {
            !projectID.isEmpty {
             return projectID
         }
-        if let body = try? await downloadAuthFile(named: account.name),
+        if !account.runtimeOnly, let body = try? await downloadAuthFile(named: account.name),
            let projectID = Self.projectID(fromAuthFileBody: body) {
             return projectID
         }
@@ -683,7 +752,7 @@ public final class CPAClient: Sendable {
     }
 
     private func xaiUserID(for account: CPAAccount) async -> String? {
-        guard let body = try? await downloadAuthFile(named: account.name),
+        guard !account.runtimeOnly, let body = try? await downloadAuthFile(named: account.name),
               let data = body.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else {
@@ -819,6 +888,8 @@ public final class CPAClient: Sendable {
             .joined(separator: "/")
         components.path = joinedPath.isEmpty ? "/" : "/\(joinedPath)"
         components.queryItems = queryItems.isEmpty ? nil : queryItems
+        // Go's query decoder treats an unescaped plus in an email address as a space.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         components.fragment = nil
 
         guard let url = components.url else {
