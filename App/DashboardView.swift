@@ -454,7 +454,10 @@ private struct ProviderPulseTile: View {
                 ("Claude/GPT 7d", value(.antigravityClaudeGPTSevenDay))
             ]
         case "devin":
-            return [("日", value(.devinDaily)), ("周", value(.devinWeekly))]
+            // Plans such as Max have no daily quota, so the line appears only when an account reports one.
+            let weekly = (label: "周", value: value(.devinWeekly))
+            guard let daily = value(.devinDaily) else { return [weekly] }
+            return [("日", daily), weekly]
         case "copilot":
             return [("高级请求", value(.copilotPremium))]
         case "google-ultra":

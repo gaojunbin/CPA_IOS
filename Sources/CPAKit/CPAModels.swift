@@ -1950,8 +1950,9 @@ public struct AccountQuota: Identifiable, Equatable, Sendable {
         guard !kinds.isEmpty else {
             return Array(quotaWindows.sorted(by: quotaWindowAttentionSort).prefix(3))
         }
-        return kinds.map { kind in
-            kind.averagedWindow(in: self) ?? QuotaWindow(
+        return kinds.compactMap { kind -> QuotaWindow? in
+            if let window = kind.averagedWindow(in: self) { return window }
+            return kind.isOptional ? nil : QuotaWindow(
                 id: "dashboard-missing-\(kind.rawValue)",
                 label: kind.cardLabel,
                 usedPercent: nil,

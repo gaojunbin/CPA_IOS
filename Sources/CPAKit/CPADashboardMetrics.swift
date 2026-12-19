@@ -62,6 +62,11 @@ public enum ProviderQuotaMetricKind: String, CaseIterable, Equatable, Hashable, 
         }
     }
 
+    /// Plans such as Devin Max have no daily quota, so its absence is not a gap to show.
+    public var isOptional: Bool {
+        self == .devinDaily
+    }
+
     public static func metrics(for providerKey: String) -> [ProviderQuotaMetricKind] {
         switch ProviderCatalog.info(for: providerKey).key {
         case "codex", "openai":

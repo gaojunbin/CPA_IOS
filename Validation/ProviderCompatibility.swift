@@ -85,6 +85,25 @@ func validateProviderCompatibility() async throws {
     try expect(rejected, "Missing OAuth state must not be mistaken for successful login")
     try await validateMetaQuota()
     try await validateCopilotAndGoogleUltra()
+    try await validateDevinPlanQuota()
+}
+
+private func validateDevinPlanQuota() async throws {
+    let max = try await devinQuota(#"{"userStatus":{"planStatus":{"planInfo":{"planName":"Max","hideDailyQuota":true},"dailyQuotaRemainingPercent":100,"dailyQuotaResetAtUnix":"4102444800","weeklyQuotaResetAtUnix":"4102531200"}}}"#)
+    try expect(max.usage?.primary == nil && max.usage?.planType == "Max", "Devin Max hides its daily quota")
+    try expect(max.usage?.weekly?.remainingPercent == 0 && max.usage?.weekly?.isUsable == false, "An omitted weekly percentage with a reset means the week is exhausted")
+    try expect(max.dashboardQuotaWindows.map(\.label) == ["每周额度"], "Max accounts show no daily placeholder")
+
+    let pro = try await devinQuota(#"{"userStatus":{"planStatus":{"planInfo":{"planName":"Pro"},"dailyQuotaRemainingPercent":60,"dailyQuotaResetAtUnix":"4102444800","weeklyQuotaResetAtUnix":"4102531200"}}}"#)
+    try expect(pro.usage?.primary?.remainingPercent == 60 && pro.usage?.weekly?.remainingPercent == 0, "Devin Pro keeps both windows")
+    let daily = try require(pro.dashboardQuotaWindows.first, "Missing Devin daily tile")
+    try expect(daily.isUsable == false && daily.detailText == "周限额已用尽", "An exhausted week blocks the daily quota")
+}
+
+private func devinQuota(_ body: String) async throws -> AccountQuota {
+    let session = RouteSession(routes: ["/v8/management/requests/api-call": (200, apiCallEnvelope(body))])
+    let client = try CPAClient(baseURLString: "https://pool.example", managementKey: "key", session: session)
+    return await client.fetchAccountQuota(for: CPAAccount(id: "devin", authIndex: "index", name: "devin.json", provider: "devin"))
 }
 
 private func validateDeviceAuthorizationURLs() async throws {
