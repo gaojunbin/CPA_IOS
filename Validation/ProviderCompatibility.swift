@@ -224,16 +224,18 @@ private func validateCopilotAndGoogleUltra() async throws {
     try expect(OAuthProvider.googleUltra.callbackPort == 8787 && !OAuthProvider.googleUltra.usesDeviceFlow, "Ultra redirects to the loopback listener")
     let metadata = Data("""
     [{"provider":"kimi","oauth_provider":"kimi-ai","requires_sign_in":true},
-     {"provider":"claude","rate_limit_tier":"default_claude_max_5x","quota_blocked":true},
      {"provider":"codex","next_action":"sign_in","auth-index":"alt-index"},
-     {"provider":"codex","recovery_stage":"quota_blocked"}]
+     {"provider":"codex","recovery_stage":"sign_in_required"},
+     {"provider":"claude","rate_limit_tier":"default_claude_max_5x","status":"active","unavailable":false,
+      "quota_blocked":true,"recovery_stage":"quota_blocked"}]
     """.utf8)
     let accounts = try JSONDecoder().decode([CPAAccount].self, from: metadata)
-    try expect(accounts[0].providerKey == "kimi-ai" && accounts[1].planType == "Max 5x", "Credential provider and plan metadata")
-    try expect(accounts.allSatisfy(\.unavailable), "Explicit recovery flags mark accounts unavailable")
-    try expect(accounts[2].authIndex == "alt-index", "Kebab-case credential indexes must survive decoding")
-    try expect(accounts[0].statusMessage == accounts[2].statusMessage && accounts[1].statusMessage == accounts[3].statusMessage, "Recovery reasons match the server flags")
-    try expect(accounts[0].statusMessage != accounts[1].statusMessage, "Sign-in and quota blocks have distinct recovery reasons")
+    try expect(accounts[0].providerKey == "kimi-ai" && accounts[3].planType == "Max 5x", "Credential provider and plan metadata")
+    try expect(accounts[1].authIndex == "alt-index", "Kebab-case credential indexes must survive decoding")
+    try expect(accounts.prefix(3).allSatisfy { $0.unavailable && $0.statusMessage == "需要在当前服务重新登录" }, "Sign-in flags mark accounts unavailable")
+    // The server raises quota_blocked for any cooling model, so the credential itself stays healthy.
+    let modelCooldown = AccountQuota(account: accounts[3], usage: nil, errorMessage: nil)
+    try expect(!accounts[3].unavailable && accounts[3].statusMessage == nil && modelCooldown.isHealthy, "Model-level quota blocks keep the credential healthy")
 
     let copilotURL = "https://api.github.com/copilot_internal/user"
     let ultraURL = "https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota"
@@ -285,4 +287,12 @@ private func validateCopilotAndGoogleUltra() async throws {
     let failedClient = try CPAClient(baseURLString: "https://pool.example", managementKey: "key", session: failedSession)
     let failure = await failedClient.fetchAccountQuota(for: copilot)
     try expect(failure.errorMessage != nil && !String(describing: failure).contains("synthetic-gh"), "Copilot errors must omit credentials")
+    let unlimitedSession = UpstreamRouteSession(
+        managementRoutes: ["/v8/management/credentials/download": Data(#"{"type":"copilot","refresh_token":"synthetic-gh"}"#.utf8)],
+        upstreamRoutes: [copilotURL: apiCallEnvelope(#"{"copilot_plan":"enterprise","quota_snapshots":{"premium_interactions":{"unlimited":true}}}"#)]
+    )
+    let unlimitedClient = try CPAClient(baseURLString: "https://pool.example", managementKey: "key", session: unlimitedSession)
+    let unlimited = await unlimitedClient.fetchAccountQuota(for: copilot)
+    try expect(unlimited.errorMessage == nil && unlimited.isHealthy, "Unlimited premium requests are not a quota error")
+    try expect(unlimited.usage?.primary?.displayValue == "无限额" && unlimited.usage?.primary?.remainingPercent == nil, "Unlimited premium requests show no percentage")
 }

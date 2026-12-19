@@ -760,7 +760,6 @@ public struct CPAAccount: Decodable, Identifiable, Equatable, Sendable {
         case oauthProvider = "oauth_provider"
         case rateLimitTier = "rate_limit_tier"
         case requiresSignIn = "requires_sign_in"
-        case quotaBlocked = "quota_blocked"
         case recoveryStage = "recovery_stage"
         case nextAction = "next_action"
         case label
@@ -946,18 +945,18 @@ public struct CPAAccount: Decodable, Identifiable, Equatable, Sendable {
         provider = (sourceProvider ?? type) == "kimi" && portal == "kimi-ai" ? portal : sourceProvider
         label = try container.decodeFlexibleStringIfPresent(forKey: .label)
         status = try container.decodeFlexibleStringIfPresent(forKey: .status)
-        let stage = try container.decodeFlexibleStringIfPresent(forKey: .recoveryStage)
+        // `quota_blocked` is ignored on purpose: the server raises it for any model-level cooldown,
+        // while the credential keeps serving its other models.
         let requiresLogin = try container.decodeFlexibleBoolIfPresent(forKey: .requiresSignIn) == true ||
-            container.decodeFlexibleStringIfPresent(forKey: .nextAction) == "sign_in" || stage == "sign_in_required"
-        let quotaBlocked = try container.decodeFlexibleBoolIfPresent(forKey: .quotaBlocked) == true || stage == "quota_blocked"
+            container.decodeFlexibleStringIfPresent(forKey: .nextAction) == "sign_in" ||
+            container.decodeFlexibleStringIfPresent(forKey: .recoveryStage) == "sign_in_required"
         statusMessage = firstNonEmptyString(
             try decodeCPAAccountErrorText(from: container, forKey: .statusMessage),
             try decodeCPAAccountErrorText(from: container, forKey: .statusMessageCamel),
-            requiresLogin ? "需要在当前服务重新登录" : nil,
-            quotaBlocked ? "服务端额度受限" : nil
+            requiresLogin ? "需要在当前服务重新登录" : nil
         )
         disabled = try container.decodeFlexibleBoolIfPresent(forKey: .disabled) ?? false
-        unavailable = try (container.decodeFlexibleBoolIfPresent(forKey: .unavailable) ?? false) || requiresLogin || quotaBlocked
+        unavailable = try (container.decodeFlexibleBoolIfPresent(forKey: .unavailable) ?? false) || requiresLogin
         runtimeOnly = try container.decodeFlexibleBoolIfPresent(forKey: .runtimeOnly)
             ?? container.decodeFlexibleBoolIfPresent(forKey: .runtimeOnlyCamel)
             ?? false
