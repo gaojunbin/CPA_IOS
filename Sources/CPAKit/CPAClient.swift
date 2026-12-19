@@ -91,6 +91,7 @@ public final class CPAClient: Sendable {
     }
 
     public func fetchModels(for account: CPAAccount) async throws -> [CPAModelDefinition] {
+        guard !account.isDisabled else { return [] }
         // Multiple virtual accounts can share a filename; the server also accepts the unique auth ID.
         let queryName = account.id.isEmpty ? account.name : account.id
         let response: (ModelsResponse, HTTPURLResponse) = try await request(

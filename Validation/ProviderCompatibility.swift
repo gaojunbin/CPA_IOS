@@ -267,6 +267,7 @@ private func validateCopilotAndGoogleUltra() async throws {
     let unsupported = [
         #"{"provider":"copilot","runtime_only":true,"name":"gh.json","auth_index":"gh-index"}"#,
         #"{"provider":"copilot","quota_plugin_id":"custom","name":"gh.json","auth_index":"gh-index"}"#,
+        #"{"provider":"copilot","quotaPluginId":"custom","name":"gh.json","authIndex":"gh-index"}"#,
         #"{"provider":"meta","runtime_only":true,"name":"meta.json","auth_index":"meta-index"}"#,
         #"{"provider":"kimi-ai","runtimeOnly":true,"name":"kimi.json","auth_index":"kimi-index"}"#
     ]

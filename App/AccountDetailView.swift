@@ -17,7 +17,7 @@ struct AccountDetailView: View {
     }
 
     private var canRefreshDetail: Bool {
-        client != nil || !initialModels.isEmpty
+        !account.account.isDisabled && (client != nil || !initialModels.isEmpty)
     }
 
     var body: some View {
@@ -63,7 +63,7 @@ struct AccountDetailView: View {
 
     @MainActor
     private func refreshDetail() async {
-        guard client != nil else {
+        guard client != nil, !account.account.isDisabled else {
             models = initialModels
             return
         }
@@ -127,12 +127,14 @@ private struct AccountDetailRefreshKey: Equatable {
     let authIndex: String
     let name: String
     let providerName: String
+    let isDisabled: Bool
 
     init(account: CPAAccount) {
         id = account.id
         authIndex = account.authIndex ?? ""
         name = account.name
         providerName = account.providerName
+        isDisabled = account.isDisabled
     }
 }
 

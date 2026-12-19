@@ -2828,6 +2828,13 @@ func runValidation() async throws {
     let modelsPayload = #"{"models":[{"id":"model-a"}]}"#.data(using: .utf8)!
     let session = CapturingSession(payload: modelsPayload)
     let client = CPAClient(baseURL: try CPABaseURLNormalizer.normalize("https://proxy.example.com/cpa/management.html#/quota"), managementKey: "secret", session: session)
+    for disabled in [
+        CPAAccount(id: "one", name: "one.json", provider: "codex", disabled: true),
+        CPAAccount(id: "two", name: "two.json", provider: "claude", status: "Disabled")
+    ] {
+        let models = try await client.fetchModels(for: disabled)
+        try expect(models.isEmpty && session.lastRequest == nil, "Disabled account detail should skip model requests")
+    }
     for id in ["virtual-a", "virtual-b"] {
         _ = try await client.fetchModels(for: CPAAccount(id: id, name: "shared.json", provider: "codex"))
         let components = URLComponents(url: session.lastRequest!.url!, resolvingAgainstBaseURL: false)

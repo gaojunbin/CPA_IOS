@@ -756,6 +756,7 @@ public struct CPAAccount: Decodable, Identifiable, Equatable, Sendable {
         case type
         case provider
         case quotaPluginID = "quota_plugin_id"
+        case quotaPluginIDCamel = "quotaPluginId"
         case oauthProvider = "oauth_provider"
         case rateLimitTier = "rate_limit_tier"
         case requiresSignIn = "requires_sign_in"
@@ -937,7 +938,10 @@ public struct CPAAccount: Decodable, Identifiable, Equatable, Sendable {
         name = fallbackName
         type = try container.decodeFlexibleStringIfPresent(forKey: .type)
         let sourceProvider = try container.decodeFlexibleStringIfPresent(forKey: .provider)
-        hasQuotaPlugin = try container.decodeFlexibleStringIfPresent(forKey: .quotaPluginID)?.isEmpty == false
+        hasQuotaPlugin = firstNonEmptyString(
+            try container.decodeFlexibleStringIfPresent(forKey: .quotaPluginID),
+            try container.decodeFlexibleStringIfPresent(forKey: .quotaPluginIDCamel)
+        ) != nil
         let portal = try container.decodeFlexibleStringIfPresent(forKey: .oauthProvider)
         provider = (sourceProvider ?? type) == "kimi" && portal == "kimi-ai" ? portal : sourceProvider
         label = try container.decodeFlexibleStringIfPresent(forKey: .label)
