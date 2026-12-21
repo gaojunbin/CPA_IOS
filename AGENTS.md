@@ -56,3 +56,16 @@ open CPA-IOS.xcodeproj
 ```
 
 Choose `CPA-IOS` and an iPhone simulator, then Run. Use bundled demo mode without credentials, or enter the server URL and management key to inspect a real service. `-cpa-demo` opens the non-persistent demo for UI checks. `Scripts/validate_xcode_release.sh` is a separate signed archive gate. A simulator build does not verify physical-device alerts, cloud access, signing, TestFlight, or App Store distribution.
+
+## Client validation on Devin (only where it is set up)
+
+This repository can be validated on Devin cloud VMs (iOS Simulator on a macOS VM) with the `client-validation-devin` skill. `.devin/qa.toml` holds the scenarios; `.devin/blueprint.yaml` sets up the VM, including a local CLIProxyAPI test server (the release in `CPA_SYNC.md`, synthetic keys, no accounts). Whether validation is required depends on the machine you run on, not on the person: some contributors have no Devin account, and their changes are verified by hand.
+
+After any change that can affect what the app does or shows:
+
+1. Run `client-validation-devin available --online` from the repository.
+2. Exit code 0: cloud validation is required before you report the work as done. Follow the `client-validation-devin` skill: commit, run it with `--focus` written as the acceptance test of the request (what changed, the steps to exercise it, the expected result), fix what the report finds, re-run until every platform passes, and give the result with the report path.
+3. Command not found or a non-zero exit: this machine is not set up for cloud validation, and that is fine. Do not install the tool, ask for keys or wait for it. Finish the work and give a manual check list instead: the simulator steps for each changed flow (demo data via `-cpa-demo`, or a server), and what to look at (iPhone SE and the largest iPhone, dark mode, the largest Dynamic Type size, crashes). Say that the change was not validated on Devin.
+4. If validation was required but could not finish (key rejected, Devin quota used up, environment blocked), say why and fall back to the manual check list of step 3.
+
+After a sync records a new CLIProxyAPI release in `CPA_SYNC.md`, rebuild the environment with `client-validation-devin env apply --wait` so the test server matches it.
