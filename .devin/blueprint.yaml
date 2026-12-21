@@ -1,0 +1,89 @@
+# Devin environment for CPA for iOS: iOS Simulator builds with the image's Xcode, plus a local
+# CLIProxyAPI test server (the release recorded in CPA_SYNC.md) with a synthetic config.
+# Validation commands, devices and scenarios live in .devin/qa.toml.
+runs-on: macos
+initialize:
+  - name: Install QA helpers
+    run: brew install jq
+maintenance:
+  - name: Install the local CLIProxyAPI test server
+    run: |
+      set -euo pipefail
+      version="$(grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' CPA_SYNC.md | head -1)"
+      version="${version#v}"
+      case "$(uname -m)" in arm64) arch=aarch64 ;; *) arch=amd64 ;; esac
+      asset="CLIProxyAPI_${version}_darwin_${arch}.tar.gz"
+      base="https://github.com/router-for-me/CLIProxyAPI/releases/download/v${version}"
+      mkdir -p "$HOME/cpa-qa/server" && cd "$HOME/cpa-qa/server"
+      curl -fsSLO "$base/$asset"
+      curl -fsSLO "$base/checksums.txt"
+      grep " $asset\$" checksums.txt | shasum -a 256 -c -
+      tar -xzf "$asset" cli-proxy-api
+      rm -f "$asset" checksums.txt
+      echo "$version" > VERSION
+      cat > "$HOME/cpa-qa/start-server.sh" <<'EOF'
+      #!/bin/bash
+      # Restart the local CLIProxyAPI test server with a fresh synthetic config (no accounts).
+      set -euo pipefail
+      dir="$HOME/cpa-qa/server"
+      pkill -f "$dir/cli-proxy-api" 2>/dev/null || true
+      sleep 1
+      rm -rf "$dir/run" && mkdir -p "$dir/run/auths"
+      cat > "$dir/run/config.yaml" <<CONF
+      config-version: 8
+      server:
+        host: "127.0.0.1"
+        port: 8317
+      management:
+        allow-remote: false
+        secret-key: "cpa-qa-local"
+        disable-control-panel: true
+      access:
+        api-keys:
+          - "sk-qa-fixture-0001"
+      oauth:
+        auth-dir: "$dir/run/auths"
+      CONF
+      cd "$dir/run"
+      nohup "$dir/cli-proxy-api" -config "$dir/run/config.yaml" -local-model > "$dir/run/server.log" 2>&1 &
+      for _ in $(seq 1 30); do
+        code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8317/v8/management/config || true)"
+        if [ "$code" = "401" ]; then
+          echo "CLIProxyAPI $(cat "$dir/VERSION") ready on http://127.0.0.1:8317"
+          exit 0
+        fi
+        sleep 1
+      done
+      echo "CLIProxyAPI did not start; see $dir/run/server.log" >&2
+      tail -20 "$dir/run/server.log" >&2
+      exit 1
+      EOF
+      chmod +x "$HOME/cpa-qa/start-server.sh"
+      "$HOME/cpa-qa/start-server.sh"
+  - name: Warm the iOS build and validation package, boot a simulator
+    run: |
+      xcodebuild -project CPA-IOS.xcodeproj -scheme CPA-IOS -configuration Debug \
+        -destination 'generic/platform=iOS Simulator' -derivedDataPath ~/cpa-qa/dd \
+        CODE_SIGNING_ALLOWED=NO -quiet build \
+        && echo "iOS warm build: ** BUILD SUCCEEDED **" \
+        || echo "WARN: iOS warm build failed"
+      swift build --jobs 2 --scratch-path /tmp/cpa-ios-validation \
+        || echo "WARN: CPAKit package build failed"
+      xcrun simctl list devices available | grep -E 'iPhone' || echo "WARN: no iPhone simulators available"
+      xcrun simctl boot "iPhone 17" || true
+knowledge:
+  - name: build
+    contents: |
+      xcodebuild -project CPA-IOS.xcodeproj -scheme CPA-IOS -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ~/cpa-qa/dd CODE_SIGNING_ALLOWED=NO build
+      -> ~/cpa-qa/dd/Build/Products/Debug-iphonesimulator/CPA-IOS.app (bundle id com.debugbin.cpatoken, iPhone only)
+      Any new Swift file must be listed in CPA-IOS.xcodeproj/project.pbxproj; the Swift package build does not check that.
+  - name: test
+    contents: |
+      Scripts/validate_local.sh
+      Runs the CPAKitValidation regression executable (no XCTest target), Swift 6 typechecks, plist/scheme lint and asset JSON checks.
+  - name: run
+    contents: |
+      ~/cpa-qa/start-server.sh   # local CLIProxyAPI on http://127.0.0.1:8317, management key cpa-qa-local, no accounts
+      open -a Simulator; xcrun simctl install booted ~/cpa-qa/dd/Build/Products/Debug-iphonesimulator/CPA-IOS.app
+      xcrun simctl launch booted com.debugbin.cpatoken            # setup screen, or the saved service
+      xcrun simctl launch booted com.debugbin.cpatoken -cpa-demo  # demo dashboard (Debug builds only)

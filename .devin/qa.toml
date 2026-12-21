@@ -1,0 +1,213 @@
+# .devin/qa.toml: validation spec read by the client-validation-devin CLI.
+schema = 1
+
+[product]
+name = "CPA for iOS"
+summary = "Native SwiftUI iPhone client (iOS 16+) for a self-hosted CLIProxyAPI server: it shows accounts by provider, live quota and reset times, and manages models, routing, proxy API keys and account sign-in through the management API. The product UI is Simplified Chinese; a bundled demo dashboard works without a server."
+repo = ""
+
+[delivery]
+mode = "push"
+scratch_prefix = "client-validation-devin/"
+remote = "origin"
+
+[run]
+default_platforms = ["ios"]
+max_rounds = 5
+timeout_minutes = 90
+poll_seconds = 20
+max_parallel = 5
+reuse_sessions = true
+devin_mode = ""
+max_acu_limit = 0
+fail_on = ["blocker", "critical", "major"]
+record_video = true
+download_videos = false
+
+[release]
+command = []
+auto = false
+
+[secrets]
+devin_secret_names = []
+from_env = []
+
+[layout]
+themes = ["light", "dark"]
+locales = ["zh-Hans", "en"]
+text_scale = ["default", "largest"]
+checks = """
+No overlapping or clipped text. No controls off-screen, under the status bar, Dynamic Island or home indicator.
+Readable contrast in both themes, including quota bars, status badges and the HTTP warning.
+Toolbar buttons (refresh, 更多 / 退出演示) stay tappable and the service name truncates instead of pushing them away.
+Account cards, the account detail sections and the API key rows fit the iPhone SE width.
+Lists scroll to the last item. Sheets (新增账号, 服务与设置) and confirmation dialogs fit the smallest screen.
+"""
+
+[platforms.ios]
+vm = "macos"
+setup = "~/cpa-qa/start-server.sh"
+build = "xcodebuild -project CPA-IOS.xcodeproj -scheme CPA-IOS -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ~/cpa-qa/dd CODE_SIGNING_ALLOWED=NO build"
+test = "Scripts/validate_local.sh"
+artifact = "~/cpa-qa/dd/Build/Products/Debug-iphonesimulator/CPA-IOS.app"
+app_id = "com.debugbin.cpatoken"
+devices = ["iPhone 17", "iPhone SE (3rd generation)"]
+notes = """
+iPhone only (no iPad target). The UI strings are hard-coded Simplified Chinese: the OS language changes only
+system-formatted dates, relative times and numbers, so the `en` pass checks those.
+
+Test server: `~/cpa-qa/start-server.sh` (re)starts a local CLIProxyAPI on http://127.0.0.1:8317 with a fresh
+config: management key `cpa-qa-local`, one client API key `sk-qa-fixture-0001`, no accounts. Run it again to reset
+the server between scenarios. Everything is synthetic; never use other servers or real credentials. Read the
+server's view with `curl -s -H 'Authorization: Bearer cpa-qa-local' http://127.0.0.1:8317/v8/management/config`.
+
+Fresh install: `xcrun simctl uninstall booted com.debugbin.cpatoken; xcrun simctl keychain booted reset`, then
+install the artifact (management keys live in the Keychain, which survives an uninstall).
+
+Debug-only launch arguments for the layout sweep (`xcrun simctl launch booted com.debugbin.cpatoken <args>`):
+`-cpa-demo` opens the demo dashboard; on a fresh install `-CPAAutoConnectURL http://127.0.0.1:8317
+-CPAAutoConnectKey cpa-qa-local` saves a service named "验证服务" and opens its dashboard; add
+`-CPAAutoOpenScreen models|routing|apikeys` to open that screen directly. Walk the scenarios through the UI.
+"""
+
+[[scenarios]]
+id = "first-launch"
+title = "First launch shows the connection setup"
+priority = "p0"
+platforms = []
+steps = """
+1. Fresh install (see notes), then launch the app.
+2. Look at the setup screen without typing.
+3. Type "http://127.0.0.1:8317" into the field "服务器".
+"""
+expect = """
+The setup screen shows the title "CPA 面板", the subtitle "连接 CLIProxyAPI 后台", the fields "名称（可选）",
+"服务器" and "管理密钥", a disabled "连接" button and the button "查看演示面板". After step 3 the orange warning
+"当前连接使用 HTTP，请只在可信网络中使用。" appears and "连接" stays disabled because "管理密钥" is empty.
+"""
+
+[[scenarios]]
+id = "demo-dashboard"
+title = "Demo dashboard and account detail"
+priority = "p0"
+platforms = []
+steps = """
+1. Fresh install, launch, tap "查看演示面板".
+2. Scroll the dashboard to the end, then pull down to refresh.
+3. Tap the account "Claude Max" and scroll its detail screen to the end.
+4. Go back, then tap the close button at the top right (accessibility label "退出演示").
+"""
+expect = """
+The navigation bar shows "演示面板". The dashboard shows the card "账号与渠道健康" and the section "账号" with the
+count 6: Codex Team, Claude Max, Antigravity Google One, Grok, Kimi Coding and Gemini Backup, grouped by provider
+with quota values. Refreshing keeps the same 6 accounts. The Claude Max detail shows the quota windows
+"5 小时限额" at 28% and "7 天 Sonnet" at 59%, and the sections "运行状态", "最近请求", "可用模型" and "账号信息".
+After step 4 the setup screen is back.
+"""
+
+[[scenarios]]
+id = "connect-server"
+title = "Connect to a server, reject a wrong key, restore after relaunch"
+priority = "p0"
+platforms = []
+steps = """
+1. Run `~/cpa-qa/start-server.sh`. Fresh install, launch.
+2. Enter "QA 本地" in "名称（可选）", "http://127.0.0.1:8317" in "服务器", "wrong-key" in "管理密钥"; tap "连接".
+3. Replace the management key with "cpa-qa-local" and tap "连接".
+4. Force-quit the app and launch it again.
+"""
+expect = """
+Step 2 shows a red error message below the fields and stays on the setup screen. Step 3 opens the dashboard: the
+title shows "QA 本地" with a chevron (service switcher), the section "账号" shows 0 and the empty state "没有账号",
+and no error banner is shown. After step 4 the "QA 本地" dashboard opens directly, without the setup screen.
+"""
+
+[[scenarios]]
+id = "more-menu"
+title = "Every screen in the 更多 menu opens"
+priority = "p0"
+platforms = []
+steps = """
+1. Run `~/cpa-qa/start-server.sh` and connect as in connect-server (or use the auto-connect launch arguments).
+2. Tap the "更多" button (ellipsis, top right) and read the menu.
+3. Open "模型池", then go back. Open "上游模型路由", then go back.
+4. Open "新增账号", read the provider list, tap "关闭".
+5. Open "服务与设置", read it, tap "完成".
+"""
+expect = """
+The menu lists "模型池", "上游模型路由", "API 密钥", "新增账号" and "服务与设置". "模型池" shows the empty state
+"暂无已注册模型". "上游模型路由" shows its description text and either a routing overview or "暂无可显示的路由".
+"新增账号" lists Codex, Claude, Antigravity, Grok, Kimi, Devin, GitHub Copilot, Google AI Ultra, Meta and Kimi.ai.
+"服务与设置" lists the connected service with the host 127.0.0.1 and the sections "提醒" and "支持". No screen shows
+a red error or crashes.
+"""
+
+[[scenarios]]
+id = "api-keys"
+title = "Add, delete and generate proxy API keys"
+priority = "p0"
+platforms = []
+steps = """
+1. Run `~/cpa-qa/start-server.sh` and connect. Open "更多" → "API 密钥".
+2. Type "sk-qa-manual-0002" into "输入新的 API 密钥" and tap "添加".
+3. Tap the delete button of that key (accessibility label "删除密钥") and confirm "删除密钥".
+4. Tap "生成随机密钥并复制".
+5. Read the server's key list with the curl command from the notes.
+"""
+expect = """
+At first "已配置密钥" shows 1 key, masked as "sk-qa-••••••0001". After step 2 it shows 2 keys including
+"sk-qa-••••••0002". Step 3 asks for confirmation with "正在使用该密钥的客户端将立即失去访问权限。" and the key
+disappears (1 key). Step 4 adds a key masked as "sk-cpa••••••" plus four characters (2 keys). The server's
+`access.api-keys` lists exactly the keys the screen shows.
+"""
+
+[[scenarios]]
+id = "settings-services"
+title = "Edit and delete a saved service"
+priority = "p0"
+platforms = []
+steps = """
+1. Run `~/cpa-qa/start-server.sh` and connect as "QA 本地". Open "更多" → "服务与设置".
+2. Tap "复制诊断信息".
+3. Tap the "QA 本地" row, change "名称" to "QA 本地 2" and tap "保存并验证".
+4. Close settings with "完成" and open the service switcher in the title.
+5. Open "服务与设置" again, open "QA 本地 2", tap "删除服务" and confirm "删除服务".
+"""
+expect = """
+Step 2 shows "已复制，不包含管理密钥". Step 3 returns to the list with "QA 本地 2". The switcher lists
+"QA 本地 2" with a checkmark and "管理服务…". The delete confirmation explains that the server address, refresh
+settings and Keychain management key are removed. After deleting the only service the setup screen is shown.
+"""
+
+[[scenarios]]
+id = "add-account-oauth"
+title = "Start a browser sign-in for a new account"
+priority = "p1"
+platforms = []
+paths = ["App/AddAccountView.swift", "Sources/CPAKit/CPAClientOAuth.swift", "Sources/CPAKit/OAuthSupport.swift"]
+steps = """
+1. Run `~/cpa-qa/start-server.sh` and connect. Open "更多" → "新增账号".
+2. Choose "Codex". Do not complete the sign-in; return to the app if a browser opens.
+3. Tap "重新选择登录方式", then "关闭".
+"""
+expect = """
+After step 2 the sheet shows a "Codex" section with the hint to paste the full callback link and the button
+"提交回调链接" (or a device code for device-flow providers). No red error. Step 3 returns to the provider list and
+closes the sheet; the dashboard still shows 0 accounts.
+"""
+
+[[scenarios]]
+id = "quota-alerts"
+title = "Turn on low-quota alerts"
+priority = "p1"
+platforms = []
+paths = ["App/QuotaAlertNotifier.swift", "App/SettingsView.swift", "App/BackgroundQuotaRefreshScheduler.swift"]
+steps = """
+1. Run `~/cpa-qa/start-server.sh`, fresh install and connect. Open "更多" → "服务与设置" → the service row.
+2. Turn on "低额度提醒" and allow notifications in the system prompt.
+3. Turn it off again.
+"""
+expect = """
+After step 2 the toggle stays on and "通知显示账号名称" appears below it; the "提醒" section of 服务与设置 reports
+the notification permission as granted. After step 3 "通知显示账号名称" is hidden.
+"""
