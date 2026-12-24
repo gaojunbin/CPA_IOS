@@ -71,7 +71,8 @@ struct ModelPoolView: View {
                 .controlSize(.large)
         } else {
             ScrollView {
-                LazyVStack(spacing: 16) {
+                // Not lazy: re-estimating the height of tall cards stalls scrolling at the largest text sizes.
+                VStack(spacing: 16) {
                     if let snapshot {
                         ModelPoolOverview(snapshot: snapshot)
                     }
@@ -268,7 +269,7 @@ struct RoutingView: View {
                 .controlSize(.large)
         } else {
             ScrollView {
-                LazyVStack(spacing: 16) {
+                VStack(spacing: 16) {
                     Text("展示客户端模型 ID 如何映射到上游模型，以及前缀、优先级和全局调度策略。该页面是配置清单，不代表每条路由当前都可用。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

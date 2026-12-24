@@ -237,6 +237,11 @@ struct InputField: View {
     let isSecure: Bool
     let isSensitive: Bool
 
+    /// The example moves below the field at accessibility sizes, where the field would cut it off.
+    private var fieldPrompt: String {
+        dynamicTypeSize.isAccessibilitySize ? "" : placeholder
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: systemImage)
@@ -245,9 +250,9 @@ struct InputField: View {
 
             Group {
                 if isSecure {
-                    SecureField(placeholder, text: $text)
+                    SecureField(fieldPrompt, text: $text)
                 } else {
-                    TextField(placeholder, text: $text, axis: dynamicTypeSize.isAccessibilitySize ? .vertical : .horizontal)
+                    TextField(fieldPrompt, text: $text, axis: dynamicTypeSize.isAccessibilitySize ? .vertical : .horizontal)
                         #if os(iOS)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -255,6 +260,7 @@ struct InputField: View {
                         #endif
                 }
             }
+            .accessibilityLabel(title)
             .textContentType(isSecure ? .password : .URL)
             .privacySensitive(isSensitive)
             .font(.body.weight(.medium))
@@ -262,6 +268,13 @@ struct InputField: View {
             .padding(.vertical, 8)
             .frame(minHeight: 48)
             .cpaFieldSurface()
+
+            if dynamicTypeSize.isAccessibilitySize {
+                Text(wrappableHost(placeholder))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(placeholder)
+            }
         }
     }
 }

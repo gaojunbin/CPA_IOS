@@ -3,6 +3,7 @@ import SwiftUI
 struct DashboardView: View {
     @EnvironmentObject private var connectionStore: ConnectionStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var viewModel = DashboardViewModel()
     @State private var showsSettings = false
     @State private var showsAddAccount = false
@@ -143,7 +144,11 @@ struct DashboardView: View {
                     connectionStore.selectProfile(profile.id)
                 } label: {
                     if profile.id == connectionStore.selectedID {
-                        Label(profile.name, systemImage: "checkmark")
+                        // Menus hide item images at accessibility sizes.
+                        Label(
+                            dynamicTypeSize.isAccessibilitySize ? "当前：\(profile.name)" : profile.name,
+                            systemImage: "checkmark"
+                        )
                     } else {
                         Text(profile.name)
                     }

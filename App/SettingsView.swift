@@ -365,7 +365,7 @@ struct ServiceEditorView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("这会删除该服务保存的服务器地址、刷新设置和 Keychain 管理密钥。其它服务不受影响。")
+            Text("将删除 Keychain 管理密钥、服务器地址和设置。其它服务不受影响。")
         }
     }
 
