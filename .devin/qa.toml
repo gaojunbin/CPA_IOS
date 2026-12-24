@@ -176,13 +176,12 @@ steps = """
    lists qa-vision. Connect the app to the server, or refresh the dashboard when it is already connected.
 3. Open "更多" → "模型池" and look at qa-vision, qa-unknown and qa-model.
 4. Go back, open "上游模型路由" and expand "客户端 → 上游映射" on each card.
-5. Go back to the dashboard, open the account of the Claude API key and scroll to "可用模型".
 """
 expect = """
 Step 3 lists qa-vision, qa-unknown and qa-model once each. The capability line of qa-vision includes "图像", because its
 upstream model claude-opus-4-8 accepts images; qa-unknown and qa-model do not show "图像". Step 4 maps qa-vision to
-claude-opus-4-8, qa-unknown to qa-unknown-upstream and qa-model to qa-upstream. Step 5 lists only qa-vision (with "图像")
-and qa-unknown. No red error and no "部分配置读取失败" warning appears; the fake keys are never used for requests.
+claude-opus-4-8, qa-unknown to qa-unknown-upstream and qa-model to qa-upstream. The iOS dashboard lists only signed-in
+accounts, so these config channels do not appear there. No red error and no "部分配置读取失败" warning appears; the fake keys are never used for requests.
 """
 
 [[scenarios]]
@@ -247,7 +246,8 @@ platforms = []
 paths = ["App/QuotaAlertNotifier.swift", "App/SettingsView.swift", "App/BackgroundQuotaRefreshScheduler.swift"]
 steps = """
 1. Run `~/cpa-qa/start-server.sh`, fresh install and connect. Open "更多" → "服务与设置" → the service row.
-2. Turn on "低额度提醒" and allow notifications in the system prompt.
+2. Turn on "低额度提醒", tap "保存并验证" (the app asks for permission when it saves), allow notifications in the system
+   prompt, and open the service row again.
 3. Turn it off again.
 """
 expect = """
