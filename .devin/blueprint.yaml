@@ -64,7 +64,7 @@ maintenance:
     run: |
       xcodebuild -project CPA-IOS.xcodeproj -scheme CPA-IOS -configuration Debug \
         -destination 'generic/platform=iOS Simulator' -derivedDataPath ~/cpa-qa/dd \
-        CODE_SIGNING_ALLOWED=NO -quiet build \
+        -quiet build \
         && echo "iOS warm build: ** BUILD SUCCEEDED **" \
         || echo "WARN: iOS warm build failed"
       swift build --jobs 2 --scratch-path /tmp/cpa-ios-validation \
@@ -74,7 +74,7 @@ maintenance:
 knowledge:
   - name: build
     contents: |
-      xcodebuild -project CPA-IOS.xcodeproj -scheme CPA-IOS -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ~/cpa-qa/dd CODE_SIGNING_ALLOWED=NO build
+      xcodebuild -project CPA-IOS.xcodeproj -scheme CPA-IOS -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ~/cpa-qa/dd build
       -> ~/cpa-qa/dd/Build/Products/Debug-iphonesimulator/CPA-IOS.app (bundle id com.debugbin.cpatoken, iPhone only)
       Any new Swift file must be listed in CPA-IOS.xcodeproj/project.pbxproj; the Swift package build does not check that.
   - name: test

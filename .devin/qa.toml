@@ -47,7 +47,7 @@ Lists scroll to the last item. Sheets (新增账号, 服务与设置) and confir
 [platforms.ios]
 vm = "macos"
 setup = "~/cpa-qa/start-server.sh"
-build = "xcodebuild -project CPA-IOS.xcodeproj -scheme CPA-IOS -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ~/cpa-qa/dd CODE_SIGNING_ALLOWED=NO build"
+build = "xcodebuild -project CPA-IOS.xcodeproj -scheme CPA-IOS -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ~/cpa-qa/dd build"
 test = "Scripts/validate_local.sh"
 artifact = "~/cpa-qa/dd/Build/Products/Debug-iphonesimulator/CPA-IOS.app"
 app_id = "com.debugbin.cpatoken"
@@ -63,6 +63,8 @@ server's view with `curl -s -H 'Authorization: Bearer cpa-qa-local' http://127.0
 
 Fresh install: `xcrun simctl uninstall booted com.debugbin.cpatoken; xcrun simctl keychain booted reset`, then
 install the artifact (management keys live in the Keychain, which survives an uninstall).
+
+Build with the default simulator signing: an unsigned build cannot write to the Keychain, so services are not saved.
 
 Debug-only launch arguments for the layout sweep (`xcrun simctl launch booted com.debugbin.cpatoken <args>`):
 `-cpa-demo` opens the demo dashboard; on a fresh install `-CPAAutoConnectURL http://127.0.0.1:8317
@@ -140,6 +142,47 @@ The menu lists "模型池", "上游模型路由", "API 密钥", "新增账号" a
 "新增账号" lists Codex, Claude, Antigravity, Grok, Kimi, Devin, GitHub Copilot, Google AI Ultra, Meta and Kimi.ai.
 "服务与设置" lists the connected service with the host 127.0.0.1 and the sections "提醒" and "支持". No screen shows
 a red error or crashes.
+"""
+
+[[scenarios]]
+id = "config-channel-models"
+title = "Models and routes of configured API keys"
+priority = "p0"
+platforms = []
+steps = """
+1. Run `~/cpa-qa/start-server.sh`, then append two synthetic config channels; the server reloads the file by itself:
+   cat >> ~/cpa-qa/server/run/config.yaml <<'YAML'
+   api-keys:
+     claude:
+       - base-url: "http://127.0.0.1:9"
+         keys:
+           - api-key: "sk-qa-claude-config-key"
+         models:
+           - name: "claude-opus-4-8"
+             alias: "qa-vision"
+           - name: "qa-unknown-upstream"
+             alias: "qa-unknown"
+     openai-compatibility:
+       - name: "qa-compat"
+         base-url: "http://127.0.0.1:9/v1"
+         keys:
+           - api-key: "sk-qa-compat-key"
+         models:
+           - name: "qa-upstream"
+             alias: "qa-model"
+   YAML
+   Remove the leading indentation of this example so that `api-keys:` starts in the first column.
+2. Run `curl -s -H 'Authorization: Bearer cpa-qa-local' http://127.0.0.1:8317/v8/management/config/api-keys/claude` until it
+   lists qa-vision. Connect the app to the server, or refresh the dashboard when it is already connected.
+3. Open "更多" → "模型池" and look at qa-vision, qa-unknown and qa-model.
+4. Go back, open "上游模型路由" and expand "客户端 → 上游映射" on each card.
+5. Go back to the dashboard, open the account of the Claude API key and scroll to "可用模型".
+"""
+expect = """
+Step 3 lists qa-vision, qa-unknown and qa-model once each. The capability line of qa-vision includes "图像", because its
+upstream model claude-opus-4-8 accepts images; qa-unknown and qa-model do not show "图像". Step 4 maps qa-vision to
+claude-opus-4-8, qa-unknown to qa-unknown-upstream and qa-model to qa-upstream. Step 5 lists only qa-vision (with "图像")
+and qa-unknown. No red error and no "部分配置读取失败" warning appears; the fake keys are never used for requests.
 """
 
 [[scenarios]]
