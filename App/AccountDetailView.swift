@@ -489,7 +489,7 @@ struct ModelListRow: View {
             if let message = row.statusMessage {
                 Text(message)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.cpaInsetSupporting)
                     .lineLimit(3)
                     .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
             }
@@ -507,7 +507,7 @@ struct ModelListRow: View {
             if row.model.displayName != nil {
                 Text(row.model.id)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.cpaInsetSupporting)
                     .standardSizeLineLimit(2)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
@@ -515,7 +515,7 @@ struct ModelListRow: View {
             if let ownedBy = row.model.ownedBy, !ownedBy.isEmpty {
                 Label(ownedBy, systemImage: "building.2.fill")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.cpaInsetSupporting)
                     .standardSizeLineLimit(2)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
@@ -523,13 +523,13 @@ struct ModelListRow: View {
             if let capabilities = modelCapabilitySummary(row.model) {
                 Text(capabilities)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.cpaInsetSupporting)
                     .standardSizeLineLimit(2)
             }
             if let description = row.model.description, !description.isEmpty {
                 Text(description)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.cpaInsetSupporting)
                     .lineLimit(3)
                     .textSelection(.enabled)
             }

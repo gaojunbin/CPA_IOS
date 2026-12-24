@@ -157,7 +157,7 @@ struct ConnectionSetupView: View {
                                         .fontWeight(.semibold)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 50)
+                                .frame(minHeight: 50)
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(!canConnect)
@@ -167,8 +167,9 @@ struct ConnectionSetupView: View {
                             } label: {
                                 Label("查看演示面板", systemImage: "rectangle.on.rectangle")
                                     .fontWeight(.semibold)
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 44)
+                                    .frame(minHeight: 44)
                             }
                             .buttonStyle(.bordered)
                         }
@@ -176,6 +177,10 @@ struct ConnectionSetupView: View {
                         .cpaCard()
                     }
                     .padding(20)
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    // Keeps scrolled content from showing through the status bar.
+                    Color.clear.frame(height: 1).background(.bar)
                 }
             }
             .navigationTitle("")

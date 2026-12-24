@@ -165,6 +165,8 @@ struct DashboardView: View {
                     .font(.caption2.weight(.bold))
             }
             .foregroundStyle(.primary)
+            // The bar proposes no width, so without an ideal width a long name would run under the buttons.
+            .frame(idealWidth: 180, maxWidth: 180)
         }
         .accessibilityLabel("切换服务，当前 \(connection.name)")
     }
@@ -304,14 +306,19 @@ struct DashboardHeader: View {
     let isLoading: Bool
     let syncProgressText: String?
 
+    private var host: String {
+        connection.baseURL.host ?? connection.baseURL.absoluteString
+    }
+
     var body: some View {
         AdaptiveStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(connection.baseURL.host ?? connection.baseURL.absoluteString)
+                Text(wrappableHost(host))
                     .font(.title2.weight(.bold))
                     .standardSizeLineLimit(1)
                     .truncationMode(.middle)
                     .minimumScaleFactor(0.75)
+                    .accessibilityLabel(host)
                     .privacySensitive()
 
                 Label(
@@ -588,6 +595,7 @@ struct AccountProviderSectionView: View {
                         .background(sectionHealthTint.opacity(0.12), in: Capsule())
                 }
                 .font(.caption.weight(.bold).monospacedDigit())
+                .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 2)
 

@@ -56,6 +56,16 @@ extension View {
     }
 }
 
+extension Color {
+    /// Supporting text on tinted insets, where the hierarchical `.secondary` style can fade into the fill.
+    static let cpaInsetSupporting = Color.primary.opacity(0.7)
+}
+
+/// Lets a host name wrap after its dots, so large text does not hyphenate it.
+func wrappableHost(_ host: String) -> String {
+    host.replacingOccurrences(of: ".", with: ".\u{200B}")
+}
+
 /// A row that becomes a leading-aligned column at accessibility text sizes.
 struct AdaptiveStack<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize

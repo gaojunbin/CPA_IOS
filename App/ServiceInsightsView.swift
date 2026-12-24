@@ -184,7 +184,7 @@ private struct ModelPoolRow: View {
                     if entry.model.displayName != nil {
                         Text(entry.model.id)
                             .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.cpaInsetSupporting)
                             .lineLimit(2)
                             .truncationMode(.middle)
                             .textSelection(.enabled)
@@ -193,7 +193,7 @@ private struct ModelPoolRow: View {
                 Spacer(minLength: 8)
                 Text("×\(entry.accountCount)")
                     .font(.caption.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.cpaInsetSupporting)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(Color.secondary.opacity(0.1), in: Capsule())
@@ -202,13 +202,13 @@ private struct ModelPoolRow: View {
             if let capability = modelCapabilitySummary(entry.model) {
                 Text(capability)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.cpaInsetSupporting)
                     .lineLimit(2)
             }
             if let description = entry.model.description, !description.isEmpty {
                 Text(description)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.cpaInsetSupporting)
                     .lineLimit(3)
             }
         }
@@ -528,7 +528,7 @@ private struct RoutingRouteRow: View {
                     systemImage: "arrow.turn.up.left"
                 )
                 .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.cpaInsetSupporting)
                 .lineLimit(3)
                 .textSelection(.enabled)
             }

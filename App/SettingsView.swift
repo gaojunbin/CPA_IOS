@@ -205,6 +205,7 @@ struct ServiceEditorView: View {
     @EnvironmentObject private var connectionStore: ConnectionStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let mode: ServiceEditorMode
 
     @State private var name = ""
@@ -220,15 +221,20 @@ struct ServiceEditorView: View {
     @State private var confirmsDelete = false
     @State private var didLoad = false
 
+    /// Fields grow downwards at accessibility sizes, so long names and addresses stay readable.
+    private var fieldAxis: Axis {
+        dynamicTypeSize.isAccessibilitySize ? .vertical : .horizontal
+    }
+
     var body: some View {
         Form {
             Section("连接") {
-                TextField("名称", text: $name)
+                TextField("名称", text: $name, axis: fieldAxis)
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     #endif
-                TextField("服务器", text: $baseURL)
+                TextField("服务器", text: $baseURL, axis: fieldAxis)
                     #if os(iOS)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
@@ -382,6 +388,9 @@ struct ServiceEditorView: View {
         isChecking = true
         errorMessage = nil
         notificationPermissionDenied = false
+        // A vertical field accepts line breaks.
+        name = name.components(separatedBy: .newlines).joined(separator: " ")
+        baseURL = baseURL.components(separatedBy: .newlines).joined()
         do {
             let normalizedURL = try CPABaseURLNormalizer.normalize(baseURL)
             let keyInput = managementKey.trimmingCharacters(in: .whitespacesAndNewlines)
