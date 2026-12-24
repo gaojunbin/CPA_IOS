@@ -198,7 +198,7 @@ steps = """
 """
 expect = """
 At first "已配置密钥" shows 1 key, masked as "sk-qa-••••••0001". After step 2 it shows 2 keys including
-"sk-qa-••••••0002". Step 3 asks for confirmation with "正在使用该密钥的客户端将立即失去访问权限。" and the key
+"sk-qa-••••••0002". Step 3 asks for confirmation with "客户端将立即无法访问。" and the key
 disappears (1 key). Step 4 adds a key masked as "sk-cpa••••••" plus four characters (2 keys). The server's
 `access.api-keys` lists exactly the keys the screen shows.
 """

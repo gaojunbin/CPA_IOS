@@ -64,7 +64,7 @@ struct APIKeysView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("正在使用该密钥的客户端将立即失去访问权限。")
+            Text("客户端将立即无法访问。")
         }
     }
 
