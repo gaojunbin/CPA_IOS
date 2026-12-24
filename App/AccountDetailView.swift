@@ -189,7 +189,7 @@ struct DetailCounter: View {
             Text(value)
                 .font(.title3.weight(.bold))
                 .foregroundStyle(tint)
-                .lineLimit(1)
+                .standardSizeLineLimit(1)
                 .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -371,9 +371,8 @@ struct ModelCooldownSection: View {
                                     .standardSizeLineLimit(4)
                             }
                             if let date = item.state.nextRetryAfter {
-                                Label(absoluteTime(date), systemImage: "clock.fill")
+                                StatusMessageLabel(text: absoluteTime(date), systemImage: "clock.fill", tint: .orange)
                                     .font(.caption.weight(.medium))
-                                    .foregroundStyle(.orange)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -479,10 +478,9 @@ struct ModelListRow: View {
             }
 
             if let recoveryText = row.recoveryText {
-                Label(recoveryText, systemImage: "clock.fill")
+                StatusMessageLabel(text: recoveryText, systemImage: "clock.fill", tint: .orange)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.orange)
-                    .lineLimit(1)
+                    .standardSizeLineLimit(1)
                     .minimumScaleFactor(0.75)
             }
 
@@ -490,7 +488,7 @@ struct ModelListRow: View {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(Color.cpaInsetSupporting)
-                    .lineLimit(3)
+                    .standardSizeLineLimit(3)
                     .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
             }
         }
@@ -530,7 +528,7 @@ struct ModelListRow: View {
                 Text(description)
                     .font(.caption)
                     .foregroundStyle(Color.cpaInsetSupporting)
-                    .lineLimit(3)
+                    .standardSizeLineLimit(3)
                     .textSelection(.enabled)
             }
         }

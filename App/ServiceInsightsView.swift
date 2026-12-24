@@ -45,7 +45,7 @@ struct ModelPoolView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .searchable(text: $searchText, prompt: "搜索模型 ID、能力或渠道")
+        .searchable(text: $searchText, prompt: "搜索模型")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -130,7 +130,7 @@ private struct ModelPoolOverview: View {
                 )
             }
 
-            Text("同步于 \(relativeTime(snapshot.fetchedAt))")
+            Text("可按模型 ID、能力或渠道搜索 · 同步于 \(relativeTime(snapshot.fetchedAt))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -176,16 +176,16 @@ private struct ModelPoolRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            AdaptiveStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.displayName)
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(2)
+                        .standardSizeLineLimit(2)
                     if entry.model.displayName != nil {
                         Text(entry.model.id)
                             .font(.caption.monospaced())
                             .foregroundStyle(Color.cpaInsetSupporting)
-                            .lineLimit(2)
+                            .standardSizeLineLimit(2)
                             .truncationMode(.middle)
                             .textSelection(.enabled)
                     }
@@ -203,13 +203,13 @@ private struct ModelPoolRow: View {
                 Text(capability)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Color.cpaInsetSupporting)
-                    .lineLimit(2)
+                    .standardSizeLineLimit(2)
             }
             if let description = entry.model.description, !description.isEmpty {
                 Text(description)
                     .font(.caption)
                     .foregroundStyle(Color.cpaInsetSupporting)
-                    .lineLimit(3)
+                    .standardSizeLineLimit(3)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -288,12 +288,12 @@ struct RoutingView: View {
                             EmptyStateView(title: "暂无可显示的路由", systemImage: "point.3.connected.trianglepath.dotted")
                         }
                         if !snapshot.failedSections.isEmpty {
-                            Label(
-                                "部分配置读取失败：\(snapshot.failedSections.joined(separator: "、"))",
-                                systemImage: "exclamationmark.triangle.fill"
+                            StatusMessageLabel(
+                                text: "部分配置读取失败：\(snapshot.failedSections.joined(separator: "、"))",
+                                systemImage: "exclamationmark.triangle.fill",
+                                tint: .orange
                             )
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.orange)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
                             .cpaInset(Color.orange.opacity(0.1))
@@ -327,7 +327,7 @@ private struct RoutingOverview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            AdaptiveStack {
                 Label("路由总览", systemImage: "arrow.triangle.branch")
                     .font(.headline)
                 Spacer()
@@ -368,7 +368,7 @@ private struct InsightMetric: View {
             Text(value)
                 .font(.title3.weight(.bold).monospacedDigit())
                 .foregroundStyle(tint)
-                .lineLimit(1)
+                .standardSizeLineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(label)
                 .font(.caption)
@@ -474,7 +474,7 @@ private struct RoutingBadge: View {
     var body: some View {
         Text(text)
             .font(.caption2.weight(.bold))
-            .lineLimit(1)
+            .standardSizeLineLimit(1)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .foregroundStyle(tint)
@@ -495,7 +495,7 @@ private struct RoutingMetadataRow: View {
             Text(value)
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
+                .standardSizeLineLimit(2)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
                 .privacySensitive(isSensitive)
@@ -509,10 +509,10 @@ private struct RoutingRouteRow: View {
     var body: some View {
         if let first = routes.first {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                AdaptiveStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(first.publicModelID)
                         .font(.caption.weight(.semibold).monospaced())
-                        .lineLimit(2)
+                        .standardSizeLineLimit(2)
                         .textSelection(.enabled)
                     Spacer(minLength: 8)
                     if routes.count > 1 {
@@ -529,7 +529,7 @@ private struct RoutingRouteRow: View {
                 )
                 .font(.caption2.monospaced())
                 .foregroundStyle(Color.cpaInsetSupporting)
-                .lineLimit(3)
+                .standardSizeLineLimit(3)
                 .textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

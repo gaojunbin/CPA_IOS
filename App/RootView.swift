@@ -128,16 +128,22 @@ struct ConnectionSetupView: View {
 
                             if let normalized = try? CPABaseURLNormalizer.normalize(baseURL),
                                normalized.scheme == "http" {
-                                Label("当前连接使用 HTTP，请只在可信网络中使用。", systemImage: "lock.open.fill")
+                                StatusMessageLabel(
+                                    text: "当前连接使用 HTTP，请只在可信网络中使用。",
+                                    systemImage: "lock.open.fill",
+                                    tint: .orange
+                                )
                                     .font(.footnote)
-                                    .foregroundStyle(.orange)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
 
                             if let errorMessage {
-                                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                                StatusMessageLabel(
+                                    text: errorMessage,
+                                    systemImage: "exclamationmark.triangle.fill",
+                                    tint: .red
+                                )
                                     .font(.footnote)
-                                    .foregroundStyle(.red)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
 
@@ -178,10 +184,8 @@ struct ConnectionSetupView: View {
                     }
                     .padding(20)
                 }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    // Keeps scrolled content from showing through the status bar.
-                    Color.clear.frame(height: 1).background(.bar)
-                }
+                // Hides content that scrolls under the status bar; the page gradient stays continuous.
+                .mask { Rectangle().ignoresSafeArea(edges: .bottom) }
             }
             .navigationTitle("")
             .onAppear {
@@ -195,6 +199,9 @@ struct ConnectionSetupView: View {
     private func connect() async {
         isConnecting = true
         errorMessage = nil
+        // A vertical field accepts line breaks.
+        name = name.components(separatedBy: .newlines).joined(separator: " ")
+        baseURL = baseURL.components(separatedBy: .newlines).joined()
         do {
             let normalizedURL = try CPABaseURLNormalizer.normalize(baseURL)
             let key = managementKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -222,6 +229,7 @@ struct ConnectionSetupView: View {
 }
 
 struct InputField: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let systemImage: String
     let placeholder: String
@@ -239,7 +247,7 @@ struct InputField: View {
                 if isSecure {
                     SecureField(placeholder, text: $text)
                 } else {
-                    TextField(placeholder, text: $text)
+                    TextField(placeholder, text: $text, axis: dynamicTypeSize.isAccessibilitySize ? .vertical : .horizontal)
                         #if os(iOS)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -251,7 +259,8 @@ struct InputField: View {
             .privacySensitive(isSensitive)
             .font(.body.weight(.medium))
             .padding(.horizontal, 14)
-            .frame(height: 48)
+            .padding(.vertical, 8)
+            .frame(minHeight: 48)
             .cpaFieldSurface()
         }
     }

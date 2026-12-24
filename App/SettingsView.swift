@@ -246,9 +246,12 @@ struct ServiceEditorView: View {
                     .privacySensitive()
 
                 if showsHTTPWarning {
-                    Label("当前连接使用 HTTP，请只在可信网络中使用。", systemImage: "lock.open.fill")
+                    StatusMessageLabel(
+                        text: "当前连接使用 HTTP，请只在可信网络中使用。",
+                        systemImage: "lock.open.fill",
+                        tint: .orange
+                    )
                         .font(.footnote)
-                        .foregroundStyle(.orange)
                 }
             }
 
@@ -285,9 +288,8 @@ struct ServiceEditorView: View {
                         systemImage: "arrow.clockwise.icloud"
                     )
                     if let warning = backgroundRefreshWarningText {
-                        Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        StatusMessageLabel(text: warning, systemImage: "exclamationmark.triangle.fill", tint: .orange)
                             .font(.footnote)
-                            .foregroundStyle(.orange)
                         Button {
                             openAppSettings()
                         } label: {
@@ -300,8 +302,11 @@ struct ServiceEditorView: View {
 
             if let errorMessage {
                 Section {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(notificationPermissionDenied ? .orange : .red)
+                    StatusMessageLabel(
+                        text: errorMessage,
+                        systemImage: "exclamationmark.triangle.fill",
+                        tint: notificationPermissionDenied ? .orange : .red
+                    )
                     #if os(iOS)
                     if notificationPermissionDenied {
                         Button {
@@ -562,7 +567,7 @@ struct SettingsValueRow: View {
 
     private var label: some View {
         Label(title, systemImage: systemImage)
-            .lineLimit(1)
+            .standardSizeLineLimit(1)
             .minimumScaleFactor(0.85)
     }
 
@@ -570,7 +575,7 @@ struct SettingsValueRow: View {
         Text(value)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.secondary)
-            .lineLimit(1)
+            .standardSizeLineLimit(1)
             .minimumScaleFactor(0.85)
     }
 }

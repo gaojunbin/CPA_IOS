@@ -61,6 +61,21 @@ extension Color {
     static let cpaInsetSupporting = Color.primary.opacity(0.7)
 }
 
+/// A warning or error whose text keeps full contrast; only the icon carries the status color.
+struct StatusMessageLabel: View {
+    let text: String
+    let systemImage: String
+    let tint: Color
+
+    var body: some View {
+        Label {
+            Text(text).foregroundStyle(Color.primary)
+        } icon: {
+            Image(systemName: systemImage).foregroundStyle(tint)
+        }
+    }
+}
+
 /// Lets a host name wrap after its dots, so large text does not hyphenate it.
 func wrappableHost(_ host: String) -> String {
     host.replacingOccurrences(of: ".", with: ".\u{200B}")

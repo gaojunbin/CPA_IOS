@@ -500,12 +500,12 @@ struct SummaryStat: View {
             Text(value)
                 .font(.system(size: 26, weight: .bold, design: .rounded))
                 .foregroundStyle(tint)
-                .lineLimit(1)
+                .standardSizeLineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(title)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .standardSizeLineLimit(1)
                 .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
@@ -739,7 +739,7 @@ struct StatusPill: View {
     var body: some View {
         Label(kind.title, systemImage: kind.systemImage)
             .font(.caption.weight(.bold))
-            .lineLimit(1)
+            .standardSizeLineLimit(1)
             .minimumScaleFactor(0.8)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 9)
@@ -839,10 +839,13 @@ struct InlineErrorView: View {
     let message: String
 
     var body: some View {
-        Label(displayErrorMessage(message, limit: 220), systemImage: "exclamationmark.triangle.fill")
+        StatusMessageLabel(
+            text: displayErrorMessage(message, limit: 220),
+            systemImage: "exclamationmark.triangle.fill",
+            tint: .red
+        )
             .font(.footnote.weight(.medium))
-            .foregroundStyle(.red)
-            .lineLimit(4)
+            .standardSizeLineLimit(4)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .cpaInset(Color.red.opacity(0.10))
