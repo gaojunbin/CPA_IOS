@@ -267,12 +267,7 @@ private extension CPAClient {
             guard !entries.isEmpty else {
                 return ConfigSectionResult(accounts: [], failedSection: nil)
             }
-            let staticModels: [CPAModelDefinition]
-            if entries.contains(where: { $0.overrideModelIDs.isEmpty }) {
-                staticModels = (try? await fetchStaticModelDefinitions(channel: kind.definitionsChannel)) ?? []
-            } else {
-                staticModels = []
-            }
+            let staticModels = (try? await fetchStaticModelDefinitions(channel: kind.definitionsChannel)) ?? []
             return ConfigSectionResult(
                 accounts: ConfigChannelSynthesizer.apiKeyAccounts(
                     kind: kind,

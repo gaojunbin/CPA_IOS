@@ -477,7 +477,12 @@ public enum ConfigChannelSynthesizer {
                     ? deduplicatedIDs(configuredRoutes.map(\.alias)).map {
                         CPAModelDefinition(id: $0, ownedBy: kind.definitionsChannel)
                     }
-                    : entry.overrideModels
+                    : entry.overrideModels.map { model -> CPAModelDefinition in
+                        let upstreamName = configuredRoutes.first { $0.alias == model.id }?.name ?? model.id
+                        return model.inheritingModalities(from: ConfiguredModelMetadata.catalogModel(
+                            upstreamName: upstreamName, channel: kind.definitionsChannel, in: staticModels
+                        ))
+                    }
                 baseModels = configuredModels.filter { !matchesExcluded($0.id, patterns: entry.excludedPatterns) }
             } else {
                 baseModels = staticModels.filter { !matchesExcluded($0.id, patterns: entry.excludedPatterns) }
