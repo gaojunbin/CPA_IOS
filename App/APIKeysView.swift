@@ -275,27 +275,29 @@ private struct APIKeyRow: View {
     let onDelete: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        AdaptiveStack(spacing: 10) {
             Text(maskedKey)
                 .font(.subheadline.monospaced())
-                .lineLimit(1)
+                .standardSizeLineLimit(1)
                 .truncationMode(.middle)
                 .privacySensitive()
             Spacer(minLength: 8)
-            Button(action: onCopy) {
-                Image(systemName: "doc.on.doc")
-                    .font(.subheadline)
+            HStack(spacing: 10) {
+                Button(action: onCopy) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.subheadline)
+                }
+                .buttonStyle(.borderless)
+                .disabled(isMutating)
+                .accessibilityLabel("复制密钥")
+                Button(role: .destructive, action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.subheadline)
+                }
+                .buttonStyle(.borderless)
+                .disabled(isMutating)
+                .accessibilityLabel("删除密钥")
             }
-            .buttonStyle(.borderless)
-            .disabled(isMutating)
-            .accessibilityLabel("复制密钥")
-            Button(role: .destructive, action: onDelete) {
-                Image(systemName: "trash")
-                    .font(.subheadline)
-            }
-            .buttonStyle(.borderless)
-            .disabled(isMutating)
-            .accessibilityLabel("删除密钥")
         }
         .padding(12)
         .cpaInset(Color.secondary.opacity(0.07))

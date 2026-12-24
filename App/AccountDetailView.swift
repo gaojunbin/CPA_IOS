@@ -143,12 +143,12 @@ struct DetailHero: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
+            AdaptiveStack(alignment: .top, spacing: 12) {
                 ProviderBadge(provider: account.account.providerName)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(account.account.displayName)
                         .font(.title2.weight(.bold))
-                        .lineLimit(3)
+                        .standardSizeLineLimit(3)
                         .truncationMode(.tail)
                         .minimumScaleFactor(0.78)
                         .privacySensitive(account.account.displayNameIsSensitive)
@@ -156,7 +156,7 @@ struct DetailHero: View {
                     Text(account.account.name)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .standardSizeLineLimit(1)
                         .truncationMode(.middle)
                         .privacySensitive()
                 }
@@ -165,7 +165,7 @@ struct DetailHero: View {
                 StatusPill(kind: account.statusKind)
             }
 
-            HStack(spacing: 10) {
+            AdaptiveStack(spacing: 10) {
                 DetailCounter(title: "成功", value: "\(account.account.success)", tint: .green)
                 DetailCounter(title: "失败", value: "\(account.account.failed)", tint: .red)
                 DetailCounter(title: "最低剩余", value: displayPercent(account.lowestRemainingPercent), tint: quotaTint(account.lowestRemainingPercent))
@@ -249,16 +249,16 @@ struct QuotaWindowDetailRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            AdaptiveStack(alignment: .firstTextBaseline) {
                 Text(window.label)
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
+                    .standardSizeLineLimit(2)
                     .layoutPriority(1)
                 Spacer()
                 Text(window.displayValue ?? displayPercent(window.remainingPercent))
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(quotaTint(window.remainingPercent, isUsable: window.isUsable))
-                    .lineLimit(1)
+                    .standardSizeLineLimit(1)
                     .minimumScaleFactor(0.75)
             }
 
@@ -281,13 +281,13 @@ struct QuotaDetailSection: View {
     var body: some View {
         DetailSection(title: "运行状态", systemImage: "speedometer") {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
+                AdaptiveStack {
                     StatusPill(kind: account.statusKind)
                     Spacer()
                     Text(account.account.quotaLine)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(account.statusKind.tint)
-                        .lineLimit(1)
+                        .standardSizeLineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
 
@@ -363,12 +363,12 @@ struct ModelCooldownSection: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(item.model)
                                 .font(.subheadline.weight(.semibold))
-                                .lineLimit(2)
+                                .standardSizeLineLimit(2)
                             if let message {
                                 Text(message)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(4)
+                                    .standardSizeLineLimit(4)
                             }
                             if let date = item.state.nextRetryAfter {
                                 Label(absoluteTime(date), systemImage: "clock.fill")
@@ -471,7 +471,7 @@ struct ModelListRow: View {
     @ViewBuilder
     private func modelStateSummary(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 6) {
-            HStack(spacing: 6) {
+            AdaptiveStack(spacing: 6) {
                 if let typeText {
                     ModelTypeBadge(type: typeText)
                 }
@@ -501,14 +501,14 @@ struct ModelListRow: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(row.model.displayName ?? row.model.id)
                 .font(.subheadline.weight(.semibold))
-                .lineLimit(3)
+                .standardSizeLineLimit(3)
                 .truncationMode(.tail)
                 .textSelection(.enabled)
             if row.model.displayName != nil {
                 Text(row.model.id)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .standardSizeLineLimit(2)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
             }
@@ -516,7 +516,7 @@ struct ModelListRow: View {
                 Label(ownedBy, systemImage: "building.2.fill")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .standardSizeLineLimit(2)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
             }
@@ -524,7 +524,7 @@ struct ModelListRow: View {
                 Text(capabilities)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .standardSizeLineLimit(2)
             }
             if let description = row.model.description, !description.isEmpty {
                 Text(description)
@@ -561,7 +561,7 @@ struct ModelTypeBadge: View {
     var body: some View {
         Text(type.uppercased())
             .font(.caption2.weight(.bold))
-            .lineLimit(1)
+            .standardSizeLineLimit(1)
             .truncationMode(.middle)
             .minimumScaleFactor(0.75)
             .padding(.horizontal, 8)
@@ -578,7 +578,7 @@ struct ModelRuntimeBadge: View {
     var body: some View {
         Label(kind.title, systemImage: kind.systemImage)
             .font(.caption2.weight(.bold))
-            .lineLimit(1)
+            .standardSizeLineLimit(1)
             .minimumScaleFactor(0.75)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
@@ -796,7 +796,7 @@ struct DetailSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
-                .lineLimit(1)
+                .standardSizeLineLimit(1)
                 .minimumScaleFactor(0.85)
             content
         }

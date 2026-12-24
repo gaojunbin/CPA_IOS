@@ -298,17 +298,18 @@ private struct AutoRefreshKey: Equatable {
 }
 
 struct DashboardHeader: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let connection: SavedConnection
     let snapshot: ManagementDashboard?
     let isLoading: Bool
     let syncProgressText: String?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        AdaptiveStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(connection.baseURL.host ?? connection.baseURL.absoluteString)
                     .font(.title2.weight(.bold))
-                    .lineLimit(1)
+                    .standardSizeLineLimit(1)
                     .truncationMode(.middle)
                     .minimumScaleFactor(0.75)
                     .privacySensitive()
@@ -319,12 +320,12 @@ struct DashboardHeader: View {
                 )
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .standardSizeLineLimit(1)
             }
 
             Spacer(minLength: 8)
 
-            VStack(alignment: .trailing, spacing: 5) {
+            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 5) {
                 if isLoading {
                     ProgressView()
                         .controlSize(.small)
@@ -347,8 +348,13 @@ struct DashboardHeader: View {
 }
 
 struct DashboardOverviewCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let health: AccountHealthRatio
     let sections: [AccountProviderSection]
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible()), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     private var focusSections: [AccountProviderSection] {
         let providerAware = sections.filter {
@@ -359,7 +365,7 @@ struct DashboardOverviewCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            AdaptiveStack {
                 Text("账号与渠道健康")
                     .font(.headline)
                 Spacer()
@@ -377,10 +383,7 @@ struct DashboardOverviewCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                LazyVGrid(
-                    columns: [GridItem(.flexible()), GridItem(.flexible())],
-                    spacing: 8
-                ) {
+                LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(focusSections) { section in
                         ProviderPulseTile(section: section)
                     }
@@ -406,13 +409,16 @@ private struct ProviderPulseTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 5) {
-                Image(systemName: section.provider.symbolName)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(providerTint(section.provider.key))
-                Text(section.provider.displayName)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
+            AdaptiveStack(spacing: 5) {
+                HStack(spacing: 5) {
+                    Image(systemName: section.provider.symbolName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(providerTint(section.provider.key))
+                        .fixedChipIcon()
+                    Text(section.provider.displayName)
+                        .font(.caption.weight(.semibold))
+                        .standardSizeLineLimit(1)
+                }
                 Spacer(minLength: 3)
                 Text(health.displayValue)
                     .font(.caption2.weight(.bold).monospacedDigit())
@@ -546,22 +552,25 @@ struct AccountProviderSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: providerIcon(section.provider.key))
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(providerTint(section.provider.key))
-                    .frame(width: 24, height: 24)
-                    .cpaInset(providerTint(section.provider.key).opacity(0.13), cornerRadius: 8)
+            AdaptiveStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: providerIcon(section.provider.key))
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(providerTint(section.provider.key))
+                        .fixedChipIcon()
+                        .frame(width: 24, height: 24)
+                        .cpaInset(providerTint(section.provider.key).opacity(0.13), cornerRadius: 8)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(section.provider.displayName)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Text(sectionSubtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(section.provider.displayName)
+                            .font(.subheadline.weight(.semibold))
+                            .standardSizeLineLimit(1)
+                        Text(sectionSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .standardSizeLineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
                 }
                 .layoutPriority(1)
 
@@ -625,41 +634,42 @@ struct AccountProviderSectionView: View {
 }
 
 struct AccountRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let account: AccountQuota
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
+            AdaptiveStack(alignment: .top, spacing: 12) {
                 ProviderBadge(provider: account.account.providerName)
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(account.account.displayName)
                         .font(.headline)
-                        .lineLimit(2)
+                        .standardSizeLineLimit(2)
                         .truncationMode(.tail)
                         .minimumScaleFactor(0.82)
                         .privacySensitive(account.account.displayNameIsSensitive)
 
-                    HStack(spacing: 8) {
+                    AdaptiveStack(spacing: 8) {
                         Text(account.account.providerName.uppercased())
-                            .fixedSize(horizontal: true, vertical: false)
+                            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
                         if let projectID = account.account.projectID {
                             Text(projectID)
-                                .lineLimit(1)
+                                .standardSizeLineLimit(1)
                                 .truncationMode(.middle)
                                 .minimumScaleFactor(0.8)
                                 .privacySensitive()
                         }
                         if let plan = account.effectivePlanType {
                             Text(plan)
-                                .lineLimit(1)
+                                .standardSizeLineLimit(1)
                                 .truncationMode(.tail)
                                 .minimumScaleFactor(0.8)
                         }
                     }
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .standardSizeLineLimit(1)
                 }
                 .layoutPriority(1)
 
@@ -677,7 +687,7 @@ struct AccountRow: View {
                 Text(account.liveQuotaLine)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(account.statusKind.tint)
-                    .lineLimit(2)
+                    .standardSizeLineLimit(2)
                     .truncationMode(.tail)
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -709,6 +719,7 @@ struct ProviderBadge: View {
         Image(systemName: providerIcon(provider))
             .font(.title3.weight(.semibold))
             .foregroundStyle(providerTint(provider))
+            .fixedChipIcon()
             .frame(width: 42, height: 42)
             .cpaInset(providerTint(provider).opacity(0.13), cornerRadius: CPALayout.chipRadius)
     }
@@ -751,7 +762,7 @@ struct HiddenQuotaWindowCountView: View {
         Label("另有 \(count) 个额度窗口", systemImage: "ellipsis.circle.fill")
             .font(.caption2.weight(.semibold))
             .foregroundStyle(.secondary)
-            .lineLimit(1)
+            .standardSizeLineLimit(1)
             .minimumScaleFactor(0.8)
             .accessibilityLabel("另有 \(count) 个额度窗口在详情中显示")
     }
@@ -762,18 +773,18 @@ struct QuotaWindowMiniRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 8) {
+            AdaptiveStack(spacing: 8) {
                 Text(window.label)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .standardSizeLineLimit(1)
                     .truncationMode(.tail)
                 Spacer()
                 Text(window.displayValue ?? displayPercent(window.remainingPercent))
                     .font(.caption.weight(.bold).monospacedDigit())
                     .foregroundStyle(quotaTint(window.remainingPercent, isUsable: window.isUsable))
                     .frame(minWidth: 42, alignment: .trailing)
-                    .lineLimit(1)
+                    .standardSizeLineLimit(1)
                     .minimumScaleFactor(0.75)
             }
 

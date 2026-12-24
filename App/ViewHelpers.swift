@@ -56,6 +56,44 @@ extension View {
     }
 }
 
+/// A row that becomes a leading-aligned column at accessibility text sizes.
+struct AdaptiveStack<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var alignment: VerticalAlignment = .center
+    var spacing: CGFloat?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: spacing) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: alignment, spacing: spacing) { content }
+        }
+    }
+}
+
+private struct StandardSizeLineLimit: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let limit: Int
+
+    func body(content: Content) -> some View {
+        content.lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : limit)
+    }
+}
+
+extension View {
+    /// Limits lines at standard text sizes and lets text wrap freely at accessibility sizes.
+    func standardSizeLineLimit(_ limit: Int) -> some View {
+        modifier(StandardSizeLineLimit(limit: limit))
+    }
+
+    /// Keeps a decorative icon inside its fixed-size chip at accessibility text sizes.
+    func fixedChipIcon() -> some View {
+        dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+}
+
 extension View {
     @ViewBuilder
     func onScenePhaseChange(
@@ -205,7 +243,7 @@ struct QuotaWindowMetadataLabels: View {
             }
             .font(font)
             .foregroundStyle(.secondary)
-            .lineLimit(1)
+            .standardSizeLineLimit(1)
             .minimumScaleFactor(0.75)
         }
     }

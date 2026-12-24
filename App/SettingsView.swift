@@ -160,11 +160,11 @@ struct ServiceListRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(profile.name)
                     .font(.body.weight(.medium))
-                    .lineLimit(1)
+                    .standardSizeLineLimit(1)
                 Text(profile.displayHost)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .standardSizeLineLimit(1)
                     .truncationMode(.middle)
                     .privacySensitive()
             }
