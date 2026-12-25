@@ -2143,7 +2143,7 @@ func runValidation() async throws {
     try expect(projectFile.contains("CPARoutingModels.swift in Sources"), "Xcode project should compile routing models")
     try expect(projectFile.contains("CPAClientRouting.swift in Sources"), "Xcode project should compile routing client support")
     try expect(projectFile.contains("ServiceInsightsView.swift in Sources"), "Xcode project should compile phone-adapted model and routing screens")
-    try expect(projectFile.contains("MARKETING_VERSION = 1.5.1"), "iOS release version should be 1.5.1")
+    try expect(projectFile.contains("MARKETING_VERSION = 1.5.2"), "iOS release version should be 1.5.2")
     try expect(projectFile.contains("QuotaAlertNotifier.swift in Sources"), "Xcode project should compile QuotaAlertNotifier.swift")
     try expect(projectFile.contains("BackgroundQuotaRefreshScheduler.swift in Sources"), "Xcode project should compile background refresh scheduler")
     try expect(projectFile.contains("PrivacyInfo.xcprivacy in Resources"), "Xcode project should bundle PrivacyInfo.xcprivacy")
